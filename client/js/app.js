@@ -1,59 +1,56 @@
 /**
- * Orbit — Antigravity Remote Control
+ * OrbitGravity — Antigravity Remote Control
  * Main application logic
  */
 
-class OrbitApp {
+class OrbitGravity {
     constructor() {
         this.ws = null;
         this.token = null;
         this.connected = false;
+        this.projectName = '';
+        this.isScrolledUp = false;
+        this.startTime = Date.now();
         this.init();
     }
 
     init() {
-        // Extract token from URL or localStorage
-        const params = new URLSearchParams(window.location.search);
-        this.token = params.get('token') || localStorage.getItem('orbit_token');
-
+        // Read token from URL or localStorage
+        const params = new URLSearchParams(location.search);
+        this.token = params.get('token') || localStorage.getItem('og_token');
         if (this.token) {
-            localStorage.setItem('orbit_token', this.token);
+            localStorage.setItem('og_token', this.token);
             // Clean URL
             if (params.has('token')) {
-                window.history.replaceState({}, '', '/');
+                history.replaceState(null, '', '/');
             }
         }
 
-        // Auto-resize textarea
-        const input = document.getElementById('chat-input');
-        if (input) {
-            input.addEventListener('input', () => {
-                input.style.height = 'auto';
-                input.style.height = Math.min(input.scrollHeight, 120) + 'px';
-            });
-            input.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    this.sendMessage();
-                }
-            });
+        this.bindEvents();
+        if (this.token) {
+            this.startScan();
+        } else {
+            this.showManualTokenInput();
         }
-
-        // Start scanning for windows
-        this.scanWindows();
     }
 
-    // ===== API Helpers =====
+    // ===== Navigation =====
+    showScreen(id) {
+        document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+        const screen = document.getElementById(id);
+        if (screen) screen.classList.add('active');
+    }
 
+    // ===== API =====
     async api(endpoint, options = {}) {
         const headers = { 'Content-Type': 'application/json' };
         if (this.token) headers['Authorization'] = `Bearer ${this.token}`;
         try {
             const res = await fetch(`/api${endpoint}`, { ...options, headers });
             if (res.status === 401) {
-                console.error('Auth failed — token invalid or missing');
-                localStorage.removeItem('orbit_token');
-                this.showScreen('screen-connect');
+                this.toast('Auth failed — invalid token', 'error');
+                localStorage.removeItem('og_token');
+                this.showScreen('screen-launch');
                 return { error: 'unauthorized' };
             }
             return res.json();
@@ -63,103 +60,148 @@ class OrbitApp {
         }
     }
 
-    // ===== Connection =====
+    // ===== Scanning =====
+    async startScan() {
+        this.showScreen('screen-launch');
+        const scanLabel = document.getElementById('scan-label');
+        const scanEndpoint = document.getElementById('scan-endpoint');
+        const connectError = document.getElementById('connect-error');
 
-    async scanWindows() {
-        const statusEl = document.getElementById('connect-status');
-        const listEl = document.getElementById('windows-list');
-        const errorEl = document.getElementById('connect-error');
-
-        statusEl.classList.remove('hidden');
-        errorEl.classList.add('hidden');
-        listEl.innerHTML = '';
+        scanLabel.textContent = 'SCANNING FOR TARGETS...';
+        connectError.classList.add('hidden');
+        scanEndpoint.textContent = `Token: ${this.token?.slice(0, 8)}...`;
 
         try {
             const data = await this.api('/windows');
-
-            if (!data.cdp_available || data.windows.length === 0) {
-                statusEl.classList.add('hidden');
-                errorEl.classList.remove('hidden');
+            if (data.error) {
+                scanLabel.textContent = 'SCAN FAILED';
+                connectError.innerHTML = `Unable to reach Antigravity. <br>Make sure <code>--remote-debugging-port=9000</code> is enabled.`;
+                connectError.classList.remove('hidden');
                 return;
             }
 
-            statusEl.innerHTML = `
-                <div class="status-dot connected"></div>
-                <span>Found ${data.windows.length} Antigravity window${data.windows.length > 1 ? 's' : ''}</span>
-            `;
+            const windows = data.windows || [];
+            if (windows.length === 0) {
+                scanLabel.textContent = 'NO TARGETS FOUND';
+                connectError.innerHTML = 'No Antigravity windows detected.<br>Open Antigravity and try again.';
+                connectError.classList.remove('hidden');
+                // Retry after 3s
+                setTimeout(() => this.startScan(), 3000);
+                return;
+            }
 
-            data.windows.forEach(w => {
-                const card = document.createElement('div');
-                card.className = 'window-card';
-                card.onclick = () => this.connectToWindow(w.id);
-                card.innerHTML = `
-                    <span class="icon">⚡</span>
-                    <div class="info">
-                        <div class="project">${w.project || 'Antigravity'}</div>
-                        <div class="title">${w.title}</div>
-                    </div>
-                    <span class="arrow">→</span>
-                `;
-                listEl.appendChild(card);
-            });
-
+            this.showWindows(windows);
         } catch (e) {
-            statusEl.classList.add('hidden');
-            errorEl.classList.remove('hidden');
-            console.error('Scan failed:', e);
+            scanLabel.textContent = 'CONNECTION ERROR';
+            connectError.innerHTML = `Failed to scan: ${e.message}`;
+            connectError.classList.remove('hidden');
         }
     }
 
-    async connectToWindow(targetId) {
+    // ===== Window Selection =====
+    showWindows(windows) {
+        this.showScreen('screen-windows');
+        const list = document.getElementById('windows-list');
+        const count = document.getElementById('windows-count');
+        count.textContent = `${windows.length} TARGET${windows.length > 1 ? 'S' : ''} ACQUIRED`;
+
+        list.innerHTML = windows.map((w, i) => {
+            const name = w.project_name || w.title.split(' — ')[0] || w.title;
+            const letter = name[0].toUpperCase();
+            const colorClass = i % 2 === 0 ? 'purple' : 'blue';
+            return `
+                <div class="window-card" data-id="${w.id}" data-ws="${w.web_socket_debugger_url || ''}" data-title="${name}">
+                    <div class="avatar ${colorClass}">${letter}</div>
+                    <div class="info">
+                        <div class="project-name">${name}</div>
+                        <div class="project-title">${w.title}</div>
+                    </div>
+                    <span class="chevron">›</span>
+                </div>
+            `;
+        }).join('');
+
+        list.querySelectorAll('.window-card').forEach(card => {
+            card.addEventListener('click', () => this.connectToWindow(card));
+        });
+    }
+
+    async connectToWindow(card) {
+        const id = card.dataset.id;
+        const title = card.dataset.title;
+        card.querySelector('.chevron').textContent = '⋯';
+        card.style.pointerEvents = 'none';
+
         try {
-            const data = await this.api('/connect', {
+            const res = await this.api('/connect', {
                 method: 'POST',
-                body: JSON.stringify({ target_id: targetId }),
+                body: JSON.stringify({ target_id: id }),
             });
 
-            if (data.ok) {
-                this.connected = true;
-                document.getElementById('project-name').textContent = data.project || data.title || 'Antigravity';
-                this.showScreen('screen-chat');
-                this.connectWebSocket();
+            if (res.error) {
+                card.querySelector('.chevron').textContent = '!';
+                card.style.pointerEvents = '';
+                this.toast(`Failed to connect: ${res.error}`, 'error');
+                return;
             }
+
+            this.projectName = title;
+            this.connected = true;
+            this.showChat();
+            this.connectWebSocket();
         } catch (e) {
-            console.error('Connect failed:', e);
+            card.querySelector('.chevron').textContent = '›';
+            card.style.pointerEvents = '';
+            this.toast(`Connection failed: ${e.message}`, 'error');
         }
+    }
+
+    // ===== Chat Screen =====
+    showChat() {
+        this.showScreen('screen-chat');
+        document.getElementById('project-name').textContent = this.projectName;
+        document.getElementById('settings-workspace').textContent = this.projectName;
     }
 
     // ===== WebSocket =====
-
     connectWebSocket() {
-        const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const wsUrl = `${protocol}//${location.host}/ws?token=${this.token}`;
+        if (this.ws) { this.ws.close(); this.ws = null; }
 
-        this.ws = new WebSocket(wsUrl);
+        const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const url = `${proto}//${location.host}/ws?token=${this.token}`;
+        this.ws = new WebSocket(url);
 
         this.ws.onopen = () => {
             console.log('✅ WebSocket connected');
+            document.getElementById('conn-dot').classList.remove('disconnected');
+            document.getElementById('reconnect-banner').classList.remove('visible');
         };
 
         this.ws.onmessage = (e) => {
             try {
                 const msg = JSON.parse(e.data);
-                this.handleEvent(msg);
+                this.handleWsMessage(msg);
             } catch (err) {
-                console.warn('Invalid WS message:', e.data);
+                console.warn('WS parse error:', err);
             }
         };
 
         this.ws.onclose = () => {
-            console.log('WebSocket closed, reconnecting in 3s...');
-            setTimeout(() => this.connectWebSocket(), 3000);
+            console.warn('WebSocket disconnected');
+            document.getElementById('conn-dot').classList.add('disconnected');
+            document.getElementById('reconnect-banner').classList.add('visible');
+            // Auto-reconnect
+            if (this.connected) {
+                setTimeout(() => this.connectWebSocket(), 3000);
+            }
         };
 
         this.ws.onerror = (e) => {
-            console.error('WebSocket error:', e);
+            console.error('WS error:', e);
         };
     }
 
-    handleEvent(msg) {
+    handleWsMessage(msg) {
         switch (msg.type) {
             case 'state_update':
                 this.updateState(msg.data);
@@ -167,59 +209,250 @@ class OrbitApp {
             case 'chat_message':
                 this.addChatMessage(msg.data);
                 break;
-            case 'connection':
-                this.updateConnectionStatus(msg.data);
-                break;
             case 'action_required':
-                this.showActionButtons(msg.data);
+            case 'interactive':
+                this.addInteractiveCard(msg.data);
                 break;
-            default:
-                console.log('Unknown event:', msg.type, msg.data);
+            case 'notification':
+                this.toast(msg.data.message, msg.data.level || 'info');
+                break;
         }
     }
 
     // ===== State Updates =====
-
     updateState(data) {
-        if (data.model) document.getElementById('state-model').textContent = data.model;
-        if (data.mode) document.getElementById('state-mode').textContent = data.mode;
-        if (data.status) document.getElementById('state-status').textContent = data.status;
-    }
+        if (data.model) {
+            document.getElementById('model-name').textContent = data.model;
+        }
+        if (data.mode) {
+            document.getElementById('mode-name').textContent = data.mode;
+        }
+        if (data.status) {
+            const chip = document.getElementById('chip-status');
+            const name = document.getElementById('status-name');
+            name.textContent = data.status;
 
-    updateConnectionStatus(data) {
-        const dot = document.querySelector('#connection-indicator .status-dot');
-        if (data.status === 'connected') {
-            dot.className = 'status-dot connected';
-        } else {
-            dot.className = 'status-dot disconnected';
+            chip.classList.remove('active', 'waiting');
+            if (data.status === 'Waiting') {
+                chip.classList.add('waiting');
+            } else if (data.status !== 'Idle') {
+                chip.classList.add('active');
+            }
+
+            // Show/hide stop button
+            const actionRow = document.getElementById('action-row');
+            if (['Thinking', 'Coding'].includes(data.status)) {
+                actionRow.innerHTML = '<button class="btn btn-stop" id="btn-stop">■ STOP</button>';
+                document.getElementById('btn-stop').addEventListener('click', () => this.stopGeneration());
+            } else {
+                actionRow.innerHTML = '';
+            }
         }
     }
 
-    // ===== Chat =====
-
+    // ===== Chat Messages =====
     addChatMessage(data) {
         const container = document.getElementById('chat-messages');
+        const emptyState = document.getElementById('empty-state');
+        if (emptyState) emptyState.remove();
 
-        // Remove empty state
-        const empty = container.querySelector('.empty-state');
-        if (empty) empty.remove();
+        const el = document.createElement('div');
+        el.classList.add('message');
 
-        const msg = document.createElement('div');
-        msg.className = `message message-${data.role || 'assistant'}`;
-        msg.textContent = data.content || '';
-        container.appendChild(msg);
-        container.scrollTop = container.scrollHeight;
+        if (data.role === 'user') {
+            el.classList.add('message-user');
+            el.textContent = data.content;
+        } else if (data.role === 'system') {
+            el.classList.add('message-system');
+            el.textContent = data.content;
+        } else {
+            el.classList.add('message-assistant');
+            el.innerHTML = this.renderMarkdown(data.content);
+            if (data.streaming) {
+                el.innerHTML += '<span class="streaming-cursor"></span>';
+            }
+        }
+
+        container.appendChild(el);
+        this.autoScroll();
     }
 
+    renderMarkdown(text) {
+        if (!text) return '';
+        // Simple markdown rendering
+        let html = text;
+        // Code blocks
+        html = html.replace(/```(\w+)?\n([\s\S]*?)```/g, (_, lang, code) => {
+            const fileName = lang || 'code';
+            return `<div class="code-block">
+                <div class="code-block-header">
+                    <span>📄 ${fileName}</span>
+                    <button class="code-block-copy" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋</button>
+                </div>
+                <pre><code>${this.escapeHtml(code.trim())}</code></pre>
+            </div>`;
+        });
+        // Inline code
+        html = html.replace(/`([^`]+)`/g, '<code style="background:var(--bg-glass);padding:1px 5px;border-radius:4px;font-family:var(--font-mono);font-size:12px;">$1</code>');
+        // Bold
+        html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+        // Paragraphs
+        html = html.split('\n\n').map(p => `<p>${p}</p>`).join('');
+        return html;
+    }
+
+    escapeHtml(str) {
+        const div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+    }
+
+    // ===== Interactive Cards =====
+    addInteractiveCard(data) {
+        const container = document.getElementById('chat-messages');
+        const emptyState = document.getElementById('empty-state');
+        if (emptyState) emptyState.remove();
+
+        const el = document.createElement('div');
+        el.classList.add('message');
+
+        switch (data.type) {
+            case 'plan_card':
+                el.innerHTML = this.renderPlanCard(data);
+                break;
+            case 'accept_reject':
+                el.innerHTML = this.renderAcceptAllCard(data);
+                break;
+            case 'progress':
+                el.innerHTML = this.renderProgressCard(data);
+                break;
+            case 'terminal':
+                el.innerHTML = this.renderTerminalCard(data);
+                break;
+            case 'error':
+                el.innerHTML = this.renderErrorCard(data);
+                break;
+            default:
+                el.classList.add('message-system');
+                el.textContent = data.description || JSON.stringify(data);
+        }
+
+        container.appendChild(el);
+        this.autoScroll();
+    }
+
+    renderPlanCard(data) {
+        return `
+            <div class="card plan">
+                <div class="card-title"><span class="icon">📋</span> Implementation Plan</div>
+                <div class="card-body">${data.summary || ''}</div>
+                <div class="card-actions">
+                    <button class="btn btn-glass" onclick="app.handleAction('review', '${data.action_id || ''}')">Open ↗</button>
+                    <button class="btn btn-primary" onclick="app.handleAction('proceed', '${data.action_id || ''}')">Proceed →</button>
+                </div>
+            </div>`;
+    }
+
+    renderAcceptAllCard(data) {
+        const files = data.files || [{ name: data.description || 'files', additions: 0, deletions: 0 }];
+        const fileCount = files.length;
+        const shown = files.slice(0, 5);
+        const extra = fileCount > 5 ? `<div class="file-item" style="color:var(--text-muted);">and ${fileCount - 5} more files</div>` : '';
+
+        return `
+            <div class="card changes">
+                <div class="card-title"><span class="icon">✏️</span> ${fileCount} file${fileCount > 1 ? 's' : ''} changed</div>
+                <ul class="file-list">
+                    ${shown.map(f => `
+                        <li class="file-item">
+                            <span>${f.name}</span>
+                            <span><span class="additions">+${f.additions}</span> <span class="deletions">-${f.deletions}</span></span>
+                        </li>
+                    `).join('')}
+                    ${extra}
+                </ul>
+                <div class="card-actions">
+                    <button class="btn btn-glass" onclick="app.handleAction('view_diff', '${data.action_id || ''}')">View Diff ↗</button>
+                    <button class="btn btn-success" onclick="app.handleAction('accept', '${data.action_id || ''}')">✓ Accept All</button>
+                </div>
+                <div style="text-align:right;margin-top:8px;">
+                    <button class="btn btn-danger" style="opacity:0.6" onclick="app.handleAction('reject', '${data.action_id || ''}')">Reject</button>
+                </div>
+            </div>`;
+    }
+
+    renderProgressCard(data) {
+        const pct = Math.round((data.progress || 0) * 100);
+        return `
+            <div class="card">
+                <div class="card-title"><span class="icon">⚡</span> ${data.current_step || 'Working...'}</div>
+                <div class="card-body">${data.description || ''}</div>
+                <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+            </div>`;
+    }
+
+    renderTerminalCard(data) {
+        return `
+            <div class="card terminal">
+                <div class="card-title" onclick="this.closest('.card').querySelector('.terminal-output').classList.toggle('hidden')">
+                    <span>■</span> $ ${data.command || ''} <span style="margin-left:auto">▼</span>
+                </div>
+                <div class="terminal-output">${this.escapeHtml(data.output || '')}</div>
+                ${data.success !== undefined ? `<div class="result-badge ${data.success ? 'success' : 'error'}">${data.success ? '✓ Passed' : '✗ Failed'}</div>` : ''}
+            </div>`;
+    }
+
+    renderErrorCard(data) {
+        return `
+            <div class="card" style="border-left: 3px solid var(--color-error);">
+                <div class="card-title"><span class="icon">⚠️</span> Error</div>
+                <div class="card-body">${data.message || ''}</div>
+                ${data.can_retry ? `<div class="card-actions"><button class="btn btn-glass" onclick="app.handleAction('retry', '${data.action_id || ''}')">Retry ↻</button></div>` : ''}
+            </div>`;
+    }
+
+    // ===== Actions =====
+    async handleAction(action, actionId) {
+        const endpoint = `/api/${action}`;
+        const btn = event.target;
+        const card = btn.closest('.card');
+
+        btn.disabled = true;
+        btn.textContent = '...';
+
+        try {
+            await this.api(`/${action}`, {
+                method: 'POST',
+                body: JSON.stringify({ action_id: actionId }),
+            });
+
+            // Mark card as completed
+            if (card) {
+                card.classList.add('completed');
+                const result = document.createElement('div');
+                result.classList.add('card-result');
+                result.style.color = action === 'reject' ? 'var(--color-error)' : 'var(--color-success)';
+                result.textContent = action === 'reject' ? '✗ Rejected' : '✓ Done';
+                card.appendChild(result);
+            }
+        } catch (e) {
+            btn.disabled = false;
+            btn.textContent = 'Retry';
+            this.toast(`Action failed: ${e.message}`, 'error');
+        }
+    }
+
+    // ===== Send Message =====
     async sendMessage() {
         const input = document.getElementById('chat-input');
         const text = input.value.trim();
         if (!text) return;
 
-        // Show user message locally
-        this.addChatMessage({ role: 'user', content: text });
         input.value = '';
         input.style.height = 'auto';
+        this.updateSendButton();
+
+        this.addChatMessage({ role: 'user', content: text });
 
         try {
             await this.api('/chat', {
@@ -227,51 +460,170 @@ class OrbitApp {
                 body: JSON.stringify({ message: text }),
             });
         } catch (e) {
-            // M5 fix: show error in chat instead of silent console.error
             this.addChatMessage({ role: 'system', content: `❌ Failed to send: ${e.message}` });
         }
     }
 
-    // ===== Actions =====
-
-    showActionButtons(data) {
-        document.getElementById('btn-accept').classList.remove('hidden');
-        document.getElementById('btn-reject').classList.remove('hidden');
-    }
-
-    async acceptAction() {
-        await this.api('/accept', { method: 'POST' });
-        this.hideActionButtons();
-    }
-
-    async rejectAction() {
-        await this.api('/reject', { method: 'POST' });
-        this.hideActionButtons();
-    }
-
     async stopGeneration() {
         await this.api('/stop', { method: 'POST' });
+        this.toast('Generation stopped', 'info');
     }
 
-    hideActionButtons() {
-        document.getElementById('btn-accept').classList.add('hidden');
-        document.getElementById('btn-reject').classList.add('hidden');
+    // ===== Chat Scrolling =====
+    autoScroll() {
+        if (this.isScrolledUp) {
+            document.getElementById('new-msg-pill').classList.add('visible');
+            return;
+        }
+        const el = document.getElementById('chat-messages');
+        el.scrollTop = el.scrollHeight;
     }
 
-    // ===== Navigation =====
+    scrollToBottom() {
+        const el = document.getElementById('chat-messages');
+        el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+        this.isScrolledUp = false;
+        document.getElementById('new-msg-pill').classList.remove('visible');
+    }
 
-    showScreen(id) {
-        document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
-        document.getElementById(id).classList.add('active');
+    // ===== Input =====
+    updateSendButton() {
+        const btn = document.getElementById('btn-send');
+        const input = document.getElementById('chat-input');
+        btn.disabled = !input.value.trim();
+    }
+
+    autoResizeInput() {
+        const input = document.getElementById('chat-input');
+        input.style.height = 'auto';
+        input.style.height = Math.min(input.scrollHeight, 120) + 'px';
+    }
+
+    // ===== Manual Token =====
+    showManualTokenInput() {
+        const scanStatus = document.getElementById('scan-status');
+        scanStatus.innerHTML = `
+            <div style="width:100%;max-width:320px;">
+                <div style="margin-bottom:12px;color:var(--text-secondary);font-size:13px;text-align:center;">
+                    Enter the auth token from your OrbitGravity server
+                </div>
+                <div class="input-row">
+                    <input type="text" id="token-input" placeholder="Paste token here..."
+                        style="flex:1;padding:10px 14px;background:var(--bg-glass);border:var(--border-glass);border-radius:var(--radius-md);color:var(--text-primary);font-family:var(--font-mono);font-size:13px;outline:none;">
+                    <button class="btn btn-primary" id="btn-token-submit" style="padding:10px 16px;">Connect</button>
+                </div>
+            </div>
+        `;
+        document.getElementById('btn-token-submit')?.addEventListener('click', () => {
+            const token = document.getElementById('token-input')?.value.trim();
+            if (token) {
+                this.token = token;
+                localStorage.setItem('og_token', token);
+                this.startScan();
+            }
+        });
+    }
+
+    // ===== Settings =====
+    openSettings() {
+        document.getElementById('settings-overlay').classList.add('open');
+        document.getElementById('settings-panel').classList.add('open');
+        this.updateSettingsInfo();
+    }
+
+    closeSettings() {
+        document.getElementById('settings-overlay').classList.remove('open');
+        document.getElementById('settings-panel').classList.remove('open');
+    }
+
+    updateSettingsInfo() {
+        const elapsed = Math.floor((Date.now() - this.startTime) / 1000);
+        const mins = Math.floor(elapsed / 60);
+        const hrs = Math.floor(mins / 60);
+        document.getElementById('settings-uptime').textContent =
+            hrs > 0 ? `${hrs}h ${mins % 60}m` : `${mins}m ${elapsed % 60}s`;
+    }
+
+    // ===== Toast =====
+    toast(message, level = 'info') {
+        const container = document.getElementById('toast-container');
+        const toast = document.createElement('div');
+        toast.classList.add('toast', level);
+        toast.textContent = message;
+        container.appendChild(toast);
+        setTimeout(() => {
+            toast.style.opacity = '0';
+            toast.style.transition = 'opacity 0.3s ease';
+            setTimeout(() => toast.remove(), 300);
+        }, 3000);
+    }
+
+    // ===== Event Binding =====
+    bindEvents() {
+        // Send
+        document.getElementById('btn-send')?.addEventListener('click', () => this.sendMessage());
+        document.getElementById('chat-input')?.addEventListener('input', () => {
+            this.updateSendButton();
+            this.autoResizeInput();
+        });
+        document.getElementById('chat-input')?.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                this.sendMessage();
+            }
+        });
+
+        // Chat scroll tracking
+        document.getElementById('chat-messages')?.addEventListener('scroll', (e) => {
+            const el = e.target;
+            const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 50;
+            this.isScrolledUp = !atBottom;
+            if (atBottom) {
+                document.getElementById('new-msg-pill').classList.remove('visible');
+            }
+        });
+        document.getElementById('new-msg-pill')?.addEventListener('click', () => this.scrollToBottom());
+
+        // Settings
+        document.getElementById('btn-settings')?.addEventListener('click', () => this.openSettings());
+        document.getElementById('btn-settings-close')?.addEventListener('click', () => this.closeSettings());
+        document.getElementById('settings-overlay')?.addEventListener('click', () => this.closeSettings());
+
+        // Disconnect
+        document.getElementById('btn-disconnect')?.addEventListener('click', async () => {
+            await this.api('/disconnect', { method: 'POST' });
+            this.connected = false;
+            if (this.ws) { this.ws.close(); this.ws = null; }
+            this.closeSettings();
+            this.startScan();
+        });
+
+        // Switch workspace
+        document.getElementById('btn-switch')?.addEventListener('click', () => {
+            this.closeSettings();
+            this.startScan();
+        });
+
+        // Rescan
+        document.getElementById('btn-rescan')?.addEventListener('click', (e) => {
+            e.preventDefault();
+            this.startScan();
+        });
+
+        // Manual token
+        document.getElementById('btn-manual')?.addEventListener('click', (e) => {
+            e.preventDefault();
+            this.showManualTokenInput();
+        });
     }
 }
 
 // Initialize
-const app = new OrbitApp();
+const app = new OrbitGravity();
 
-// L6 fix: Global error boundary
+// Global error boundary
 window.addEventListener('unhandledrejection', (e) => {
-    console.error('Unhandled promise rejection:', e.reason);
+    console.error('Unhandled rejection:', e.reason);
 });
 window.addEventListener('error', (e) => {
     console.error('Uncaught error:', e.error);

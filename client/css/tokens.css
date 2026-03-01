@@ -1,56 +1,136 @@
+/* ================================================
+   OrbitGravity Design Tokens
+   Style: Glassmorphism × Mission Control
+   ================================================ */
+
 :root {
-    /* Colors — deep space palette */
-    --bg-primary: #0a0a0f;
-    --bg-secondary: #12121a;
-    --bg-tertiary: #1a1a25;
-    --bg-card: #16161f;
-    --bg-hover: #1e1e2a;
-    --bg-glass: rgba(18, 18, 26, 0.85);
+    /* ── Background gradient ── */
+    --bg-gradient: linear-gradient(160deg, #1a0533 0%, #0f0a2e 40%, #0a0a2e 100%);
+    --bg-base: #0e0825;
+    --bg-elevated: rgba(255, 255, 255, 0.06);
+    --bg-glass: rgba(255, 255, 255, 0.08);
+    --bg-glass-hover: rgba(255, 255, 255, 0.12);
+    --bg-glass-active: rgba(255, 255, 255, 0.04);
+    --bg-code: rgba(0, 0, 0, 0.4);
+    --bg-overlay: rgba(0, 0, 0, 0.5);
 
-    --text-primary: #e4e4e8;
-    --text-secondary: #8888a0;
-    --text-muted: #555568;
+    /* ── Text ── */
+    --text-primary: #f0f0f4;
+    --text-secondary: rgba(240, 240, 244, 0.6);
+    --text-muted: rgba(240, 240, 244, 0.35);
+    --text-accent: #00D4FF;
 
-    --accent: #7c6ef0;
-    --accent-hover: #8f82f5;
-    --accent-glow: rgba(124, 110, 240, 0.2);
+    /* ── Accent colors ── */
+    --accent-purple: #7C6EF0;
+    --accent-purple-hover: #8f82f5;
+    --accent-gradient: linear-gradient(135deg, #7C6EF0, #a78bfa);
+    --accent-cyan: #00D4FF;
+    --accent-cyan-glow: rgba(0, 212, 255, 0.15);
 
-    --success: #3ecf8e;
-    --warning: #f5a623;
-    --error: #e54d42;
+    /* ── Semantic colors ── */
+    --color-success: #3ecf8e;
+    --color-success-bg: rgba(62, 207, 142, 0.12);
+    --color-warning: #FF9F0A;
+    --color-warning-bg: rgba(255, 159, 10, 0.12);
+    --color-error: #e54d42;
+    --color-error-bg: rgba(229, 77, 66, 0.12);
+    --color-info: #00D4FF;
 
-    --border: rgba(255, 255, 255, 0.06);
-    --border-focus: rgba(124, 110, 240, 0.4);
+    /* ── Borders ── */
+    --border-glass: 1px solid rgba(255, 255, 255, 0.12);
+    --border-glass-strong: 1px solid rgba(255, 255, 255, 0.20);
+    --border-accent: 1px solid rgba(124, 110, 240, 0.4);
+    --border-focus: rgba(124, 110, 240, 0.5);
 
-    /* Typography */
-    --font-family: 'Inter', -apple-system, system-ui, sans-serif;
-    --font-mono: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
+    /* ── Glass effects ── */
+    --glass-blur: blur(20px);
+    --glass-blur-strong: blur(40px);
 
-    /* Spacing */
+    /* ── Typography ── */
+    --font-body: 'Inter', -apple-system, system-ui, 'Segoe UI', sans-serif;
+    --font-mono: 'SF Mono', 'Fira Code', 'JetBrains Mono', 'Cascadia Code', monospace;
+    --font-size-xs: 10px;
+    --font-size-sm: 12px;
+    --font-size-md: 14px;
+    --font-size-lg: 16px;
+    --font-size-xl: 20px;
+    --font-size-2xl: 28px;
+    --line-height: 1.5;
+
+    /* ── Spacing ── */
+    --space-xs: 4px;
+    --space-sm: 8px;
+    --space-md: 12px;
+    --space-lg: 16px;
+    --space-xl: 24px;
+    --space-2xl: 32px;
+
+    /* ── Radius ── */
     --radius-sm: 8px;
     --radius-md: 12px;
     --radius-lg: 16px;
-    --radius-xl: 24px;
+    --radius-code: 8px;
+    /* Deliberately smaller for code blocks */
+    --radius-pill: 100px;
 
-    /* Effects */
-    --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
-    --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.4);
-    --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.5);
-    --blur: blur(20px);
+    /* ── Shadows ── */
+    --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.2);
+    --shadow-md: 0 4px 24px rgba(0, 0, 0, 0.3);
+    --shadow-lg: 0 8px 48px rgba(0, 0, 0, 0.4);
+    --shadow-glow-purple: 0 0 20px rgba(124, 110, 240, 0.15);
+    --shadow-glow-cyan: 0 0 20px rgba(0, 212, 255, 0.1);
+
+    /* ── Transitions ── */
+    --transition-fast: 0.15s ease;
+    --transition-normal: 0.25s ease;
+    --transition-spring: 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+
+    /* ── Z-index layers ── */
+    --z-base: 1;
+    --z-topbar: 10;
+    --z-overlay: 50;
+    --z-modal: 100;
+    --z-toast: 200;
 }
 
-* {
+/* ── Reset ── */
+*,
+*::before,
+*::after {
     margin: 0;
     padding: 0;
     box-sizing: border-box;
     -webkit-tap-highlight-color: transparent;
 }
 
-html, body {
+html,
+body {
     height: 100%;
-    font-family: var(--font-family);
-    background: var(--bg-primary);
+    font-family: var(--font-body);
+    font-size: var(--font-size-md);
+    line-height: var(--line-height);
     color: var(--text-primary);
+    background: var(--bg-gradient);
+    background-attachment: fixed;
     overflow: hidden;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar {
+    width: 4px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: 2px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.2);
 }

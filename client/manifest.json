@@ -1,17 +1,10 @@
 {
-    "name": "Orbit",
-    "short_name": "Orbit",
+    "name": "OrbitGravity",
+    "short_name": "OrbitGravity",
     "description": "Remote control companion for Antigravity IDE",
     "start_url": "/",
     "display": "standalone",
-    "background_color": "#0a0a0f",
-    "theme_color": "#0a0a0f",
-    "orientation": "portrait",
-    "icons": [
-        {
-            "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪐</text></svg>",
-            "sizes": "any",
-            "type": "image/svg+xml"
-        }
-    ]
+    "background_color": "#0e0825",
+    "theme_color": "#0e0825",
+    "icons": []
 }

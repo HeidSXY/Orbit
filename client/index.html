@@ -1,97 +1,187 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <title>Orbit</title>
-    <meta name="description" content="Remote control companion for Antigravity IDE">
-    <meta name="theme-color" content="#0a0a0f">
+    <meta name="theme-color" content="#0e0825">
+    <meta name="description" content="OrbitGravity — Remote control for Antigravity IDE">
+    <title>OrbitGravity</title>
     <link rel="manifest" href="/manifest.json">
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪐</text></svg>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Fira+Code:wght@400;500&display=swap"
+        rel="stylesheet">
     <link rel="stylesheet" href="/css/tokens.css">
     <link rel="stylesheet" href="/css/app.css">
 </head>
+
 <body>
-    <!-- Connection Screen -->
-    <div id="screen-connect" class="screen active">
+
+    <!-- Toast notifications -->
+    <div class="toast-container" id="toast-container"></div>
+
+    <!-- ==============================
+         SCREEN 1: Launch / Scanning
+         ============================== -->
+    <div id="screen-launch" class="screen active">
         <div class="connect-container">
             <div class="orbit-logo">
-                <span class="orbit-icon">🪐</span>
-                <h1>Orbit</h1>
-                <p class="subtitle">Antigravity Remote Control</p>
+                <div class="orbit-logo-icon">🪐</div>
+                <h1>OrbitGravity</h1>
+                <div class="tagline">Antigravity Remote Control</div>
             </div>
 
-            <div class="connect-status" id="connect-status">
-                <div class="status-dot scanning"></div>
-                <span>Scanning for Antigravity...</span>
+            <div class="scan-status" id="scan-status">
+                <div class="scan-radar">
+                    <div class="ring"></div>
+                    <div class="ring"></div>
+                    <div class="ring"></div>
+                    <div class="dot"></div>
+                </div>
+                <div class="scan-label" id="scan-label">Scanning for targets...</div>
+                <div class="scan-endpoint" id="scan-endpoint"></div>
             </div>
 
-            <div class="windows-list" id="windows-list">
-                <!-- Dynamically populated -->
-            </div>
+            <div class="connect-error hidden" id="connect-error"></div>
 
-            <div class="connect-error hidden" id="connect-error">
-                <p>Cannot reach Antigravity CDP endpoint.</p>
-                <p class="hint">Make sure Antigravity is running with <code>--remote-debugging-port=9000</code></p>
-                <button class="btn btn-secondary" onclick="app.scanWindows()">Retry</button>
+            <div class="connect-footer">
+                <a href="#" id="btn-manual">Enter token manually</a>
+                <div style="margin-top: 8px;">v0.1.0</div>
             </div>
         </div>
     </div>
 
-    <!-- Main Chat Screen -->
+    <!-- ==============================
+         SCREEN 2: Window Selection
+         ============================== -->
+    <div id="screen-windows" class="screen">
+        <div class="connect-container">
+            <div class="status-badge" id="windows-badge">
+                <span class="dot"></span>
+                <span id="windows-count">0 TARGETS ACQUIRED</span>
+            </div>
+            <div class="select-hint">Select a workspace to connect</div>
+
+            <div class="windows-list" id="windows-list">
+                <!-- Populated dynamically -->
+            </div>
+
+            <div class="connect-footer">
+                <a href="#" id="btn-rescan">↻ Rescan</a>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==============================
+         SCREEN 3: Main Chat
+         ============================== -->
     <div id="screen-chat" class="screen">
-        <header class="top-bar">
+        <!-- Top bar -->
+        <div class="top-bar">
             <div class="top-bar-left">
-                <span class="orbit-icon-small">🪐</span>
-                <span class="project-name" id="project-name">—</span>
+                <div class="top-bar-logo">🪐</div>
+                <span class="top-bar-project" id="project-name">—</span>
             </div>
             <div class="top-bar-right">
-                <div class="connection-indicator" id="connection-indicator">
-                    <div class="status-dot connected"></div>
-                </div>
+                <span class="connection-dot" id="conn-dot"></span>
+                <button class="btn-icon" id="btn-settings" aria-label="Settings">⚙</button>
             </div>
-        </header>
-
-        <div class="state-bar" id="state-bar">
-            <div class="state-chip" id="state-model">—</div>
-            <div class="state-chip" id="state-mode">—</div>
-            <div class="state-chip" id="state-status">idle</div>
         </div>
 
-        <main class="chat-area" id="chat-area">
+        <!-- State bar -->
+        <div class="state-bar" id="state-bar">
+            <div class="state-chip" id="chip-model">
+                <span class="label">MDL:</span> <span id="model-name">—</span>
+            </div>
+            <div class="state-chip" id="chip-mode">
+                <span id="mode-name">—</span>
+            </div>
+            <div class="state-chip active" id="chip-status">
+                <span class="chip-dot"></span>
+                <span id="status-name">Idle</span>
+            </div>
+        </div>
+
+        <!-- Reconnect banner -->
+        <div class="reconnect-banner" id="reconnect-banner">
+            Connection lost · Reconnecting...
+        </div>
+
+        <!-- Chat area -->
+        <div class="chat-area">
             <div class="chat-messages" id="chat-messages">
-                <div class="empty-state">
-                    <span class="orbit-icon-large">🪐</span>
-                    <p>Connected. Waiting for activity...</p>
+                <div class="empty-state" id="empty-state">
+                    <div class="icon">🪐</div>
+                    <div>Connected to Antigravity.<br>Messages will appear here.</div>
                 </div>
             </div>
-        </main>
+            <div class="new-msg-pill" id="new-msg-pill">↓ New messages</div>
+        </div>
 
-        <footer class="action-bar">
+        <!-- Action bar -->
+        <div class="action-bar">
             <div class="input-row">
-                <textarea id="chat-input"
-                    placeholder="Send a message to Antigravity..."
-                    rows="1"
-                    autocomplete="off"
-                ></textarea>
-                <button class="btn btn-send" id="btn-send" onclick="app.sendMessage()">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/>
-                    </svg>
-                </button>
+                <textarea id="chat-input" rows="1" placeholder="Send a message..." autocomplete="off"></textarea>
+                <button class="btn btn-send" id="btn-send" disabled aria-label="Send">↑</button>
             </div>
-            <div class="action-row">
-                <button class="btn btn-action btn-accept hidden" id="btn-accept" onclick="app.acceptAction()">✓ Accept</button>
-                <button class="btn btn-action btn-reject hidden" id="btn-reject" onclick="app.rejectAction()">✗ Reject</button>
-                <button class="btn btn-action btn-stop hidden" id="btn-stop" onclick="app.stopGeneration()">■ Stop</button>
+            <div class="action-row" id="action-row">
+                <!-- Dynamic: Stop button appears here when AI is working -->
             </div>
-        </footer>
+        </div>
+    </div>
+
+    <!-- ==============================
+         SETTINGS PANEL (Overlay)
+         ============================== -->
+    <div class="settings-overlay" id="settings-overlay"></div>
+    <div class="settings-panel" id="settings-panel">
+        <div class="settings-header">
+            <h2>Settings</h2>
+            <button class="btn-icon" id="btn-settings-close" aria-label="Close">✕</button>
+        </div>
+
+        <div class="settings-section">
+            <div class="settings-section-title">Connection</div>
+            <div class="settings-row">
+                <span class="label">Workspace</span>
+                <span class="value" id="settings-workspace">—</span>
+            </div>
+            <div class="settings-row">
+                <span class="label">CDP endpoint</span>
+                <span class="value" id="settings-cdp">—</span>
+            </div>
+            <div class="settings-row">
+                <span class="label">Latency</span>
+                <span class="value success" id="settings-latency">—</span>
+            </div>
+            <div style="display: flex; gap: 8px; margin-top: 16px;">
+                <button class="btn btn-glass" id="btn-switch" style="flex:1;">Switch Workspace</button>
+                <button class="btn btn-danger" id="btn-disconnect">Disconnect</button>
+            </div>
+        </div>
+
+        <div class="settings-section">
+            <div class="settings-section-title">System</div>
+            <div class="settings-row">
+                <span class="label">Version</span>
+                <span class="value">v0.1.0</span>
+            </div>
+            <div class="settings-row">
+                <span class="label">Uptime</span>
+                <span class="value" id="settings-uptime">—</span>
+            </div>
+        </div>
+
+        <div style="text-align: center; color: var(--text-muted); font-size: 11px; margin-top: 32px;">
+            OrbitGravity
+        </div>
     </div>
 
     <script src="/js/app.js"></script>
 </body>
+
 </html>
