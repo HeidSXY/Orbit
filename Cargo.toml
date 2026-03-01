@@ -1,0 +1,10 @@
+[workspace]
+members = ["crates/orbit-core", "crates/orbit-server"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["Orbit Contributors"]
+description = "Remote control companion for Antigravity IDE"
+license = "MIT"

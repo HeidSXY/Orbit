@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>Orbit</title>
+    <meta name="description" content="Remote control companion for Antigravity IDE">
+    <meta name="theme-color" content="#0a0a0f">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪐</text></svg>">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/tokens.css">
+    <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+    <!-- Connection Screen -->
+    <div id="screen-connect" class="screen active">
+        <div class="connect-container">
+            <div class="orbit-logo">
+                <span class="orbit-icon">🪐</span>
+                <h1>Orbit</h1>
+                <p class="subtitle">Antigravity Remote Control</p>
+            </div>
+
+            <div class="connect-status" id="connect-status">
+                <div class="status-dot scanning"></div>
+                <span>Scanning for Antigravity...</span>
+            </div>
+
+            <div class="windows-list" id="windows-list">
+                <!-- Dynamically populated -->
+            </div>
+
+            <div class="connect-error hidden" id="connect-error">
+                <p>Cannot reach Antigravity CDP endpoint.</p>
+                <p class="hint">Make sure Antigravity is running with <code>--remote-debugging-port=9000</code></p>
+                <button class="btn btn-secondary" onclick="app.scanWindows()">Retry</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Chat Screen -->
+    <div id="screen-chat" class="screen">
+        <header class="top-bar">
+            <div class="top-bar-left">
+                <span class="orbit-icon-small">🪐</span>
+                <span class="project-name" id="project-name">—</span>
+            </div>
+            <div class="top-bar-right">
+                <div class="connection-indicator" id="connection-indicator">
+                    <div class="status-dot connected"></div>
+                </div>
+            </div>
+        </header>
+
+        <div class="state-bar" id="state-bar">
+            <div class="state-chip" id="state-model">—</div>
+            <div class="state-chip" id="state-mode">—</div>
+            <div class="state-chip" id="state-status">idle</div>
+        </div>
+
+        <main class="chat-area" id="chat-area">
+            <div class="chat-messages" id="chat-messages">
+                <div class="empty-state">
+                    <span class="orbit-icon-large">🪐</span>
+                    <p>Connected. Waiting for activity...</p>
+                </div>
+            </div>
+        </main>
+
+        <footer class="action-bar">
+            <div class="input-row">
+                <textarea id="chat-input"
+                    placeholder="Send a message to Antigravity..."
+                    rows="1"
+                    autocomplete="off"
+                ></textarea>
+                <button class="btn btn-send" id="btn-send" onclick="app.sendMessage()">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="action-row">
+                <button class="btn btn-action btn-accept hidden" id="btn-accept" onclick="app.acceptAction()">✓ Accept</button>
+                <button class="btn btn-action btn-reject hidden" id="btn-reject" onclick="app.rejectAction()">✗ Reject</button>
+                <button class="btn btn-action btn-stop hidden" id="btn-stop" onclick="app.stopGeneration()">■ Stop</button>
+            </div>
+        </footer>
+    </div>
+
+    <script src="/js/app.js"></script>
+</body>
+</html>

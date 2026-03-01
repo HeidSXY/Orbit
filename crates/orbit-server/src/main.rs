@@ -1,0 +1,99 @@
+use std::sync::Arc;
+
+use clap::Parser;
+use tracing::{error, info};
+use tracing_subscriber::{fmt, EnvFilter};
+
+mod api;
+mod app;
+mod embed;
+mod state;
+mod ws;
+
+/// Orbit — Remote control companion for Antigravity IDE
+#[derive(Parser, Debug)]
+#[command(name = "orbit", version, about = "🪐 Orbit — Antigravity remote control")]
+pub struct Cli {
+    /// Port for the Orbit web server
+    #[arg(short, long, default_value = "9100")]
+    port: u16,
+
+    /// CDP host (usually localhost)
+    #[arg(long, default_value = "127.0.0.1")]
+    cdp_host: String,
+
+    /// CDP remote debugging port
+    #[arg(long, default_value = "9000")]
+    cdp_port: u16,
+
+    /// Don't auto-open browser
+    #[arg(long)]
+    no_open: bool,
+}
+
+#[tokio::main]
+async fn main() {
+    // Init logging
+    fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+        )
+        .with_target(false)
+        .compact()
+        .init();
+
+    let cli = Cli::parse();
+
+    // Generate auth token
+    let token = generate_token();
+
+    info!("🪐 Orbit v{}", env!("CARGO_PKG_VERSION"));
+    info!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+    info!("📡 CDP target:  {}:{}", cli.cdp_host, cli.cdp_port);
+    info!("🌐 Web UI:      http://localhost:{}", cli.port);
+    info!("🔑 Auth token:  {}", token);
+    info!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+
+    // Create shared application state
+    let app_state = Arc::new(state::AppState::new(
+        cli.cdp_host.clone(),
+        cli.cdp_port,
+        token.clone(),
+    ));
+
+    // Build Axum app
+    let router = app::create_router(app_state.clone());
+
+    // Start server
+    let addr = format!("0.0.0.0:{}", cli.port);
+    let listener = match tokio::net::TcpListener::bind(&addr).await {
+        Ok(l) => l,
+        Err(e) => {
+            error!("❌ Failed to bind to {}: {}", addr, e);
+            error!("   Is port {} already in use? Try: orbit --port <other>", cli.port);
+            std::process::exit(1);
+        }
+    };
+    info!("🚀 Orbit is live at http://localhost:{}", cli.port);
+
+    // Auto-open browser
+    if !cli.no_open {
+        let url = format!("http://localhost:{}?token={}", cli.port, token);
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            let _ = open::that(&url);
+        });
+    }
+
+    if let Err(e) = axum::serve(listener, router).await {
+        error!("❌ Server error: {}", e);
+        std::process::exit(1);
+    }
+}
+
+fn generate_token() -> String {
+    use rand::Rng;
+    let mut rng = rand::rng();
+    let bytes: [u8; 16] = rng.random();
+    hex::encode(bytes)
+}
