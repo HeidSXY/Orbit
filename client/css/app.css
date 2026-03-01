@@ -264,6 +264,27 @@
     text-decoration: none;
 }
 
+.connect-version {
+    margin-top: var(--space-sm);
+}
+
+.settings-action-row {
+    display: flex;
+    gap: var(--space-sm);
+    margin-top: var(--space-lg);
+}
+
+.settings-switch-btn {
+    flex: 1;
+}
+
+.settings-footer {
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 11px;
+    margin-top: var(--space-2xl);
+}
+
 /* ================================================
    SCREEN 3: Main Chat
    ================================================ */
@@ -587,6 +608,11 @@
     color: var(--color-error);
 }
 
+.file-item-more {
+    color: var(--text-muted);
+    font-style: italic;
+}
+
 /* Progress Card */
 .progress-track {
     height: 4px;
@@ -662,6 +688,39 @@
     text-transform: uppercase;
     letter-spacing: 0.5px;
     margin-top: var(--space-md);
+}
+
+.card-result-success {
+    color: var(--color-success);
+}
+
+.card-result-error {
+    color: var(--color-error);
+}
+
+.card-error {
+    border-left: 3px solid var(--color-error);
+}
+
+.card-actions-secondary {
+    text-align: right;
+    margin-top: var(--space-sm);
+}
+
+.btn-reject {
+    opacity: 0.6;
+}
+
+.terminal-chevron {
+    margin-left: auto;
+}
+
+.inline-code {
+    background: var(--bg-glass);
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: var(--font-size-sm);
 }
 
 /* ── Action Bar ── */
@@ -1018,10 +1077,6 @@
 /* ── Utilities ── */
 .hidden {
     display: none !important;
-}
-
-.scrolled-up .new-msg-pill {
-    display: block;
 }
 
 /* ── Animations ── */

@@ -11,6 +11,10 @@ class OrbitGravity {
         this.projectName = '';
         this.isScrolledUp = false;
         this.startTime = Date.now();
+        this._scanRetries = 0;
+        this._maxScanRetries = 10;
+        this._reconnectTimer = null;
+        this._cdpEndpoint = '';
         this.init();
     }
 
@@ -63,6 +67,11 @@ class OrbitGravity {
     // ===== Scanning =====
     async startScan() {
         this.showScreen('screen-launch');
+        this._scanRetries = 0;
+        this._doScan();
+    }
+
+    async _doScan() {
         const scanLabel = document.getElementById('scan-label');
         const scanEndpoint = document.getElementById('scan-endpoint');
         const connectError = document.getElementById('connect-error');
@@ -75,25 +84,33 @@ class OrbitGravity {
             const data = await this.api('/windows');
             if (data.error) {
                 scanLabel.textContent = 'SCAN FAILED';
-                connectError.innerHTML = `Unable to reach Antigravity. <br>Make sure <code>--remote-debugging-port=9000</code> is enabled.`;
+                connectError.textContent = 'Unable to reach Antigravity. Make sure --remote-debugging-port=9000 is enabled.';
                 connectError.classList.remove('hidden');
                 return;
             }
 
             const windows = data.windows || [];
             if (windows.length === 0) {
-                scanLabel.textContent = 'NO TARGETS FOUND';
-                connectError.innerHTML = 'No Antigravity windows detected.<br>Open Antigravity and try again.';
+                this._scanRetries++;
+                if (this._scanRetries >= this._maxScanRetries) {
+                    scanLabel.textContent = 'SCAN TIMEOUT';
+                    connectError.textContent = 'No windows found after multiple attempts. Tap Rescan to try again.';
+                    connectError.classList.remove('hidden');
+                    return;
+                }
+                scanLabel.textContent = `NO TARGETS FOUND (${this._scanRetries}/${this._maxScanRetries})`;
+                connectError.textContent = 'No Antigravity windows detected. Retrying...';
                 connectError.classList.remove('hidden');
-                // Retry after 3s
-                setTimeout(() => this.startScan(), 3000);
+                const delay = Math.min(3000 * Math.pow(1.5, this._scanRetries - 1), 15000);
+                setTimeout(() => this._doScan(), delay);
                 return;
             }
 
+            this._scanRetries = 0;
             this.showWindows(windows);
         } catch (e) {
             scanLabel.textContent = 'CONNECTION ERROR';
-            connectError.innerHTML = `Failed to scan: ${e.message}`;
+            connectError.textContent = `Failed to scan: ${e.message}`;
             connectError.classList.remove('hidden');
         }
     }
@@ -110,11 +127,11 @@ class OrbitGravity {
             const letter = name[0].toUpperCase();
             const colorClass = i % 2 === 0 ? 'purple' : 'blue';
             return `
-                <div class="window-card" data-id="${w.id}" data-ws="${w.web_socket_debugger_url || ''}" data-title="${name}">
-                    <div class="avatar ${colorClass}">${letter}</div>
+                <div class="window-card" data-id="${this.escapeAttr(w.id)}" data-ws="${this.escapeAttr(w.web_socket_debugger_url || '')}" data-title="${this.escapeAttr(name)}">
+                    <div class="avatar ${colorClass}">${this.escapeHtml(letter)}</div>
                     <div class="info">
-                        <div class="project-name">${name}</div>
-                        <div class="project-title">${w.title}</div>
+                        <div class="project-name">${this.escapeHtml(name)}</div>
+                        <div class="project-title">${this.escapeHtml(w.title)}</div>
                     </div>
                     <span class="chevron">›</span>
                 </div>
@@ -165,6 +182,8 @@ class OrbitGravity {
 
     // ===== WebSocket =====
     connectWebSocket() {
+        // M3: clear any pending reconnect timer
+        clearTimeout(this._reconnectTimer);
         if (this.ws) { this.ws.close(); this.ws = null; }
 
         const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -190,9 +209,10 @@ class OrbitGravity {
             console.warn('WebSocket disconnected');
             document.getElementById('conn-dot').classList.add('disconnected');
             document.getElementById('reconnect-banner').classList.add('visible');
-            // Auto-reconnect
+            // M3: debounced auto-reconnect
             if (this.connected) {
-                setTimeout(() => this.connectWebSocket(), 3000);
+                clearTimeout(this._reconnectTimer);
+                this._reconnectTimer = setTimeout(() => this.connectWebSocket(), 3000);
             }
         };
 
@@ -239,13 +259,11 @@ class OrbitGravity {
                 chip.classList.add('active');
             }
 
-            // Show/hide stop button
-            const actionRow = document.getElementById('action-row');
-            if (['Thinking', 'Coding'].includes(data.status)) {
-                actionRow.innerHTML = '<button class="btn btn-stop" id="btn-stop">■ STOP</button>';
-                document.getElementById('btn-stop').addEventListener('click', () => this.stopGeneration());
-            } else {
-                actionRow.innerHTML = '';
+            // L4: toggle stop button visibility instead of recreating DOM
+            const stopBtn = document.getElementById('btn-stop');
+            if (stopBtn) {
+                const showStop = ['Thinking', 'Coding'].includes(data.status);
+                stopBtn.classList.toggle('hidden', !showStop);
             }
         }
     }
@@ -256,8 +274,26 @@ class OrbitGravity {
         const emptyState = document.getElementById('empty-state');
         if (emptyState) emptyState.remove();
 
+        // M2: update existing message if message_id matches (streaming)
+        if (data.message_id) {
+            const existing = document.getElementById(`msg-${data.message_id}`);
+            if (existing) {
+                if (data.role === 'assistant') {
+                    existing.innerHTML = this.renderMarkdown(data.content);
+                    if (data.streaming) {
+                        existing.innerHTML += '<span class="streaming-cursor"></span>';
+                    }
+                } else {
+                    existing.textContent = data.content;
+                }
+                this.autoScroll();
+                return;
+            }
+        }
+
         const el = document.createElement('div');
         el.classList.add('message');
+        if (data.message_id) el.id = `msg-${data.message_id}`;
 
         if (data.role === 'user') {
             el.classList.add('message-user');
@@ -279,32 +315,45 @@ class OrbitGravity {
 
     renderMarkdown(text) {
         if (!text) return '';
-        // Simple markdown rendering
-        let html = text;
-        // Code blocks
-        html = html.replace(/```(\w+)?\n([\s\S]*?)```/g, (_, lang, code) => {
-            const fileName = lang || 'code';
-            return `<div class="code-block">
+        // M1: Extract code blocks first as placeholders to avoid regex conflicts
+        const codeBlocks = [];
+        let html = text.replace(/```(\w+)?\n([\s\S]*?)```/g, (_, lang, code) => {
+            const idx = codeBlocks.length;
+            const fileName = this.escapeHtml(lang || 'code');
+            codeBlocks.push(`<div class="code-block">
                 <div class="code-block-header">
                     <span>📄 ${fileName}</span>
                     <button class="code-block-copy" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋</button>
                 </div>
                 <pre><code>${this.escapeHtml(code.trim())}</code></pre>
-            </div>`;
+            </div>`);
+            return `%%CODEBLOCK_${idx}%%`;
         });
-        // Inline code
-        html = html.replace(/`([^`]+)`/g, '<code style="background:var(--bg-glass);padding:1px 5px;border-radius:4px;font-family:var(--font-mono);font-size:12px;">$1</code>');
+        // Escape remaining HTML to prevent XSS (C1)
+        html = this.escapeHtml(html);
+        // Inline code (on escaped text)
+        html = html.replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>');
         // Bold
         html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
         // Paragraphs
         html = html.split('\n\n').map(p => `<p>${p}</p>`).join('');
+        // Restore code blocks
+        codeBlocks.forEach((block, i) => {
+            html = html.replace(`%%CODEBLOCK_${i}%%`, block);
+        });
         return html;
     }
 
     escapeHtml(str) {
+        if (!str) return '';
         const div = document.createElement('div');
         div.textContent = str;
         return div.innerHTML;
+    }
+
+    escapeAttr(str) {
+        if (!str) return '';
+        return str.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
 
     // ===== Interactive Cards =====
@@ -342,13 +391,14 @@ class OrbitGravity {
     }
 
     renderPlanCard(data) {
+        const aid = this.escapeAttr(data.action_id || '');
         return `
             <div class="card plan">
                 <div class="card-title"><span class="icon">📋</span> Implementation Plan</div>
-                <div class="card-body">${data.summary || ''}</div>
+                <div class="card-body">${this.escapeHtml(data.summary)}</div>
                 <div class="card-actions">
-                    <button class="btn btn-glass" onclick="app.handleAction('review', '${data.action_id || ''}')">Open ↗</button>
-                    <button class="btn btn-primary" onclick="app.handleAction('proceed', '${data.action_id || ''}')">Proceed →</button>
+                    <button class="btn btn-glass" onclick="app.handleAction('review', '${aid}', event)">Open ↗</button>
+                    <button class="btn btn-primary" onclick="app.handleAction('proceed', '${aid}', event)">Proceed →</button>
                 </div>
             </div>`;
     }
@@ -357,7 +407,8 @@ class OrbitGravity {
         const files = data.files || [{ name: data.description || 'files', additions: 0, deletions: 0 }];
         const fileCount = files.length;
         const shown = files.slice(0, 5);
-        const extra = fileCount > 5 ? `<div class="file-item" style="color:var(--text-muted);">and ${fileCount - 5} more files</div>` : '';
+        const extra = fileCount > 5 ? `<div class="file-item file-item-more">and ${fileCount - 5} more files</div>` : '';
+        const aid = this.escapeAttr(data.action_id || '');
 
         return `
             <div class="card changes">
@@ -365,28 +416,28 @@ class OrbitGravity {
                 <ul class="file-list">
                     ${shown.map(f => `
                         <li class="file-item">
-                            <span>${f.name}</span>
-                            <span><span class="additions">+${f.additions}</span> <span class="deletions">-${f.deletions}</span></span>
+                            <span>${this.escapeHtml(f.name)}</span>
+                            <span><span class="additions">+${parseInt(f.additions) || 0}</span> <span class="deletions">-${parseInt(f.deletions) || 0}</span></span>
                         </li>
                     `).join('')}
                     ${extra}
                 </ul>
                 <div class="card-actions">
-                    <button class="btn btn-glass" onclick="app.handleAction('view_diff', '${data.action_id || ''}')">View Diff ↗</button>
-                    <button class="btn btn-success" onclick="app.handleAction('accept', '${data.action_id || ''}')">✓ Accept All</button>
+                    <button class="btn btn-glass" onclick="app.handleAction('view_diff', '${aid}', event)">View Diff ↗</button>
+                    <button class="btn btn-success" onclick="app.handleAction('accept', '${aid}', event)">✓ Accept All</button>
                 </div>
-                <div style="text-align:right;margin-top:8px;">
-                    <button class="btn btn-danger" style="opacity:0.6" onclick="app.handleAction('reject', '${data.action_id || ''}')">Reject</button>
+                <div class="card-actions-secondary">
+                    <button class="btn btn-danger btn-reject" onclick="app.handleAction('reject', '${aid}', event)">Reject</button>
                 </div>
             </div>`;
     }
 
     renderProgressCard(data) {
-        const pct = Math.round((data.progress || 0) * 100);
+        const pct = Math.min(100, Math.max(0, Math.round((data.progress || 0) * 100)));
         return `
             <div class="card">
-                <div class="card-title"><span class="icon">⚡</span> ${data.current_step || 'Working...'}</div>
-                <div class="card-body">${data.description || ''}</div>
+                <div class="card-title"><span class="icon">⚡</span> ${this.escapeHtml(data.current_step || 'Working...')}</div>
+                <div class="card-body">${this.escapeHtml(data.description)}</div>
                 <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
             </div>`;
     }
@@ -395,7 +446,7 @@ class OrbitGravity {
         return `
             <div class="card terminal">
                 <div class="card-title" onclick="this.closest('.card').querySelector('.terminal-output').classList.toggle('hidden')">
-                    <span>■</span> $ ${data.command || ''} <span style="margin-left:auto">▼</span>
+                    <span>■</span> $ ${this.escapeHtml(data.command)} <span class="terminal-chevron">▼</span>
                 </div>
                 <div class="terminal-output">${this.escapeHtml(data.output || '')}</div>
                 ${data.success !== undefined ? `<div class="result-badge ${data.success ? 'success' : 'error'}">${data.success ? '✓ Passed' : '✗ Failed'}</div>` : ''}
@@ -403,22 +454,22 @@ class OrbitGravity {
     }
 
     renderErrorCard(data) {
+        const aid = this.escapeAttr(data.action_id || '');
         return `
-            <div class="card" style="border-left: 3px solid var(--color-error);">
+            <div class="card card-error">
                 <div class="card-title"><span class="icon">⚠️</span> Error</div>
-                <div class="card-body">${data.message || ''}</div>
-                ${data.can_retry ? `<div class="card-actions"><button class="btn btn-glass" onclick="app.handleAction('retry', '${data.action_id || ''}')">Retry ↻</button></div>` : ''}
+                <div class="card-body">${this.escapeHtml(data.message)}</div>
+                ${data.can_retry ? `<div class="card-actions"><button class="btn btn-glass" onclick="app.handleAction('retry', '${aid}', event)">Retry ↻</button></div>` : ''}
             </div>`;
     }
 
     // ===== Actions =====
-    async handleAction(action, actionId) {
-        const endpoint = `/api/${action}`;
-        const btn = event.target;
-        const card = btn.closest('.card');
+    async handleAction(action, actionId, evt) {
+        // C2: explicit event parameter instead of implicit global
+        const btn = evt?.target || document.activeElement;
+        const card = btn?.closest?.('.card');
 
-        btn.disabled = true;
-        btn.textContent = '...';
+        if (btn) { btn.disabled = true; btn.textContent = '...'; }
 
         try {
             await this.api(`/${action}`, {
@@ -431,13 +482,12 @@ class OrbitGravity {
                 card.classList.add('completed');
                 const result = document.createElement('div');
                 result.classList.add('card-result');
-                result.style.color = action === 'reject' ? 'var(--color-error)' : 'var(--color-success)';
+                result.classList.add(action === 'reject' ? 'card-result-error' : 'card-result-success');
                 result.textContent = action === 'reject' ? '✗ Rejected' : '✓ Done';
                 card.appendChild(result);
             }
         } catch (e) {
-            btn.disabled = false;
-            btn.textContent = 'Retry';
+            if (btn) { btn.disabled = false; btn.textContent = 'Retry'; }
             this.toast(`Action failed: ${e.message}`, 'error');
         }
     }
@@ -537,11 +587,22 @@ class OrbitGravity {
     }
 
     updateSettingsInfo() {
+        // M4: populate dynamic settings data
         const elapsed = Math.floor((Date.now() - this.startTime) / 1000);
         const mins = Math.floor(elapsed / 60);
         const hrs = Math.floor(mins / 60);
         document.getElementById('settings-uptime').textContent =
             hrs > 0 ? `${hrs}h ${mins % 60}m` : `${mins}m ${elapsed % 60}s`;
+        document.getElementById('settings-cdp').textContent = this._cdpEndpoint || location.host;
+
+        // Measure latency via a lightweight API call
+        const t0 = performance.now();
+        this.api('/health').then(() => {
+            const latency = Math.round(performance.now() - t0);
+            document.getElementById('settings-latency').textContent = `${latency}ms`;
+        }).catch(() => {
+            document.getElementById('settings-latency').textContent = '—';
+        });
     }
 
     // ===== Toast =====
@@ -572,6 +633,9 @@ class OrbitGravity {
                 this.sendMessage();
             }
         });
+
+        // Stop button
+        document.getElementById('btn-stop')?.addEventListener('click', () => this.stopGeneration());
 
         // Chat scroll tracking
         document.getElementById('chat-messages')?.addEventListener('scroll', (e) => {

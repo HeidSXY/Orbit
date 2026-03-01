@@ -50,7 +50,7 @@
 
             <div class="connect-footer">
                 <a href="#" id="btn-manual">Enter token manually</a>
-                <div style="margin-top: 8px;">v0.1.0</div>
+                <div class="connect-version">v0.1.0</div>
             </div>
         </div>
     </div>
@@ -129,7 +129,7 @@
                 <button class="btn btn-send" id="btn-send" disabled aria-label="Send">↑</button>
             </div>
             <div class="action-row" id="action-row">
-                <!-- Dynamic: Stop button appears here when AI is working -->
+                <button class="btn btn-stop hidden" id="btn-stop">■ STOP</button>
             </div>
         </div>
     </div>
@@ -158,8 +158,8 @@
                 <span class="label">Latency</span>
                 <span class="value success" id="settings-latency">—</span>
             </div>
-            <div style="display: flex; gap: 8px; margin-top: 16px;">
-                <button class="btn btn-glass" id="btn-switch" style="flex:1;">Switch Workspace</button>
+            <div class="settings-action-row">
+                <button class="btn btn-glass settings-switch-btn" id="btn-switch">Switch Workspace</button>
                 <button class="btn btn-danger" id="btn-disconnect">Disconnect</button>
             </div>
         </div>
@@ -176,7 +176,7 @@
             </div>
         </div>
 
-        <div style="text-align: center; color: var(--text-muted); font-size: 11px; margin-top: 32px;">
+        <div class="settings-footer">
             OrbitGravity
         </div>
     </div>
