@@ -76,6 +76,16 @@ const EXTRACT_JS: &str = r#"
                 artifact_titles: artifactTitles,
             });
         }
+        // Debug: log why NOTIFY was skipped
+        if (isCss || text.length <= 2) {
+            return JSON.stringify({
+                has_completed: false,
+                source: 'notify_rejected',
+                text_preview: isCss ? 'css_content' : 'too_short',
+                html: text.substring(0, 200),
+                text_length: text.length,
+            });
+        }
     }
 
     // ═══ FALLBACK: Tailwind container — LAST TURN ONLY ═══
@@ -243,6 +253,7 @@ pub async fn extract_latest(cdp: &Arc<CdpConnection>) -> Result<ChatStatus> {
     let contexts = cdp.get_runtime_context_ids().await;
 
     // Try each runtime context for .notify-user-container
+    let known_ids: Vec<u64> = contexts.iter().map(|c| c.id).collect();
     for ctx in &contexts {
         if let Ok(result) = cdp.evaluate_in_context(ctx.id, EXTRACT_JS).await {
             if let Some(raw) = parse_result(&result) {
@@ -253,11 +264,34 @@ pub async fn extract_latest(cdp: &Arc<CdpConnection>) -> Result<ChatStatus> {
                         ctx.id, raw.notify_count, preview);
                     return Ok(build_status(raw));
                 }
+                if raw.source.as_deref() == Some("notify_rejected") {
+                    let reason = raw.text_preview.as_deref().unwrap_or("unknown");
+                    let text_start: String = raw.html.as_deref()
+                        .unwrap_or("").chars().take(100).collect();
+                    info!("⚠️  [ctx={}, NOTIFY_REJECTED] reason={}, text_start={}",
+                        ctx.id, reason, text_start);
+                }
             }
         }
     }
 
-    // Check default context
+    // Brute-force: try context IDs 1-10 (catches contexts created after CDP connection)
+    for ctx_id in 1u64..=10 {
+        if known_ids.contains(&ctx_id) { continue; }
+        if let Ok(result) = cdp.evaluate_in_context(ctx_id, EXTRACT_JS).await {
+            if let Some(raw) = parse_result(&result) {
+                if raw.has_completed && raw.source.as_deref() == Some("notify") {
+                    let preview: String = raw.text_preview.as_deref()
+                        .unwrap_or("").chars().take(60).collect();
+                    info!("📋 [ctx={}, NOTIFY/brute] {} items, preview: {}",
+                        ctx_id, raw.notify_count, preview);
+                    return Ok(build_status(raw));
+                }
+            }
+        }
+    }
+
+    // Check default context (might contain .notify-user-container after reconnect)
     if let Ok(result) = cdp.evaluate(EXTRACT_JS).await {
         if let Some(raw) = parse_result(&result) {
             if raw.has_completed {
@@ -267,6 +301,14 @@ pub async fn extract_latest(cdp: &Arc<CdpConnection>) -> Result<ChatStatus> {
                 info!("📋 [default, {}] {} items, preview: {}",
                     source, raw.notify_count, preview);
                 return Ok(build_status(raw));
+            }
+            // Debug: log if NOTIFY was rejected in default context too
+            if raw.source.as_deref() == Some("notify_rejected") {
+                let reason = raw.text_preview.as_deref().unwrap_or("unknown");
+                let text_start: String = raw.html.as_deref()
+                    .unwrap_or("").chars().take(100).collect();
+                info!("⚠️  [default, NOTIFY_REJECTED] reason={}, text_start={}",
+                    reason, text_start);
             }
         }
     }
