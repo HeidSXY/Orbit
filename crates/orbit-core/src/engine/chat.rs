@@ -1,8 +1,11 @@
-//! Chat extraction — Plan B: minimal approach.
+//! Chat extraction — v3 stable: multi-context + smart fallback.
 //!
-//! Finds the chat container via Tailwind classes (proven in v8), then extracts
-//! the last AI response child. Does NOT depend on .notify-user-container class
-//! (may have been removed in Antigravity updates).
+//! 1. Search all runtime contexts for .notify-user-container (AntiBridge pattern)
+//! 2. If found → use its outerHTML directly (best quality)
+//! 3. If not found → fall back to Tailwind container, intelligently parse:
+//!    - Filter out user messages, "Good"/"Bad" feedback
+//!    - Collapse "Thought for Xs" into a small badge
+//!    - Extract the actual AI response
 
 use std::sync::Arc;
 
@@ -12,43 +15,45 @@ use tracing::{debug, info};
 use crate::cdp::CdpConnection;
 use crate::Result;
 
-/// A completed AI response extracted from Antigravity
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompletedResponse {
-    /// Raw HTML
     pub html: String,
-    /// Plain text preview (first 500 chars)
     pub text_preview: String,
-    /// Total text length
     pub text_length: usize,
 }
 
-/// Result of checking Antigravity's current chat state
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatStatus {
-    /// Are there any completed responses visible?
     pub has_completed: bool,
-    /// The latest completed response (if any)
     pub latest_response: Option<CompletedResponse>,
-    /// Number of content children found
     pub notify_count: usize,
 }
 
-// Strategy:
-// 1. Find chat container via Tailwind classes (relative flex-col gap-y-3 px-4)
-// 2. Walk children — last child with substantial text is the latest response
-// 3. Prefer .notify-user-container if it exists, else take innerText/outerHTML of last child
-const EXTRACT_LATEST_JS: &str = r#"
+/// JS: try .notify-user-container first, then Tailwind container with smart parsing
+const EXTRACT_JS: &str = r#"
 (function() {
-    // ── Step 1: Find the chat container ──
-    var container = null;
+    // ═══ PRIMARY: .notify-user-container ═══
+    var containers = document.querySelectorAll('.notify-user-container');
+    if (containers.length > 0) {
+        var last = containers[containers.length - 1];
+        var text = (last.innerText || '').trim();
+        return JSON.stringify({
+            has_completed: true,
+            source: 'notify',
+            notify_count: containers.length,
+            html: last.outerHTML,
+            text_preview: text.substring(0, 500),
+            text_length: text.length,
+        });
+    }
+
+    // ═══ FALLBACK: Tailwind container ═══
     var allDivs = document.querySelectorAll('div');
+    var container = null;
     for (var i = 0; i < allDivs.length; i++) {
         var cls = (allDivs[i].className || '').toString();
-        if (cls.indexOf('relative') >= 0 &&
-            cls.indexOf('flex-col') >= 0 &&
-            cls.indexOf('gap-y-3') >= 0 &&
-            cls.indexOf('px-4') >= 0) {
+        if (cls.indexOf('relative') >= 0 && cls.indexOf('flex-col') >= 0 &&
+            cls.indexOf('gap-y-3') >= 0 && cls.indexOf('px-4') >= 0) {
             if ((allDivs[i].innerText || '').length > 5) {
                 container = allDivs[i];
                 break;
@@ -57,60 +62,73 @@ const EXTRACT_LATEST_JS: &str = r#"
     }
 
     if (!container) {
-        return JSON.stringify({ has_completed: false, notify_count: 0, debug: 'no_container' });
+        return JSON.stringify({ has_completed: false, notify_count: 0 });
     }
 
-    // ── Step 2: Walk children, find content ──
+    // Walk children and extract AI response parts only
     var children = container.children;
-    var contentChildren = [];
+    var responseHtml = '';
+    var responseText = '';
+    var turnCount = 0;
 
     for (var ci = 0; ci < children.length; ci++) {
         var child = children[ci];
         var text = (child.innerText || '').trim();
-        if (text.length < 3) continue;
+        if (text.length < 2) continue;
 
-        // Skip garbage (CSS, styles)
+        // Skip CSS garbage
         if (/^\s*\/\*/.test(text) || /^\s*@media/.test(text)) continue;
         if (text.indexOf('--color-') >= 0 && text.indexOf('{') >= 0) continue;
 
-        contentChildren.push({
-            index: ci,
-            el: child,
-            text: text,
-            hasNotify: !!child.querySelector('.notify-user-container'),
-        });
+        // Skip feedback buttons
+        if (/^(Good|Bad|👍|👎)\s*$/i.test(text)) continue;
+        if (text === 'Good\nBad' || text === 'Good Bad') continue;
+
+        turnCount++;
+
+        // Parse child content:
+        // Check for "Thought for Xs" pattern → extract response after it
+        var thinkMatch = text.match(/^(Thought for[^\n]*)\n+([\s\S]*)/);
+        if (thinkMatch) {
+            var thinkLabel = thinkMatch[1];
+            var bodyText = thinkMatch[2].trim();
+
+            // Remove trailing "Good" / "Bad" buttons text
+            bodyText = bodyText.replace(/\n\s*(Good|Bad)\s*$/gm, '').trim();
+            bodyText = bodyText.replace(/\s+(Good|Bad)\s*$/gm, '').trim();
+
+            if (bodyText.length > 0) {
+                // Build HTML: thinking badge + response body
+                var bodyHtml = child.innerHTML || '';
+                // Try to get HTML after the thinking text
+                responseHtml += '<details class="thinking"><summary>' +
+                    thinkLabel.replace(/</g, '&lt;') + '</summary></details>';
+                responseHtml += '<div class="ai-body">' + bodyHtml + '</div>';
+                responseText += bodyText;
+            }
+            continue;
+        }
+
+        // If no thinking pattern, take as-is
+        var html = child.innerHTML || '';
+        responseHtml += '<div class="ai-body">' + html + '</div>';
+        responseText += text + '\n';
     }
 
-    if (contentChildren.length === 0) {
-        return JSON.stringify({
-            has_completed: false,
-            notify_count: 0,
-            debug: 'container_empty',
-            total_children: children.length
-        });
-    }
+    // Clean up response text
+    responseText = responseText.replace(/\n\s*(Good|Bad)\s*$/gm, '').trim();
 
-    // ── Step 3: Extract the last content child as the latest response ──
-    var last = contentChildren[contentChildren.length - 1];
-
-    // Prefer .notify-user-container if available
-    var notifyEl = last.el.querySelector('.notify-user-container');
-    var html, text;
-    if (notifyEl) {
-        html = notifyEl.outerHTML;
-        text = (notifyEl.innerText || '').trim();
-    } else {
-        // Fall back to the entire child element
-        html = last.el.outerHTML;
-        text = last.text;
+    if (responseText.length < 2) {
+        return JSON.stringify({ has_completed: false, notify_count: 0 });
     }
 
     return JSON.stringify({
         has_completed: true,
-        notify_count: contentChildren.length,
-        html: html,
-        text_preview: text.substring(0, 500),
-        text_length: text.length,
+        source: 'tailwind',
+        notify_count: turnCount,
+        html: responseHtml,
+        text_preview: responseText.substring(0, 500),
+        text_length: responseText.length,
     });
 })()
 "#;
@@ -119,49 +137,82 @@ const EXTRACT_LATEST_JS: &str = r#"
 struct RawResult {
     has_completed: bool,
     notify_count: usize,
+    source: Option<String>,
     html: Option<String>,
     text_preview: Option<String>,
     text_length: Option<usize>,
-    debug: Option<String>,
+}
+
+fn parse_result(val: &serde_json::Value) -> Option<RawResult> {
+    val.as_str().and_then(|s| serde_json::from_str(s).ok())
 }
 
 /// Extract the latest completed AI response from Antigravity.
-/// Uses default execution context (proven in v8).
+/// Searches ALL runtime contexts for .notify-user-container, then falls back.
 pub async fn extract_latest(cdp: &Arc<CdpConnection>) -> Result<ChatStatus> {
-    let result = cdp.evaluate(EXTRACT_LATEST_JS).await?;
-    let json_str = result.as_str().unwrap_or("{}");
+    let contexts = cdp.get_runtime_context_ids().await;
 
-    let raw: RawResult = serde_json::from_str(json_str).unwrap_or(RawResult {
-        has_completed: false,
-        notify_count: 0,
-        html: None,
-        text_preview: None,
-        text_length: None,
-        debug: Some("parse_error".to_string()),
-    });
-
-    if let Some(ref dbg) = raw.debug {
-        debug!("📋 Chat debug: {}", dbg);
+    // Try each runtime context — one might be the extension webview
+    for ctx in &contexts {
+        if let Ok(result) = cdp.evaluate_in_context(ctx.id, EXTRACT_JS).await {
+            if let Some(raw) = parse_result(&result) {
+                if raw.has_completed && raw.source.as_deref() == Some("notify") {
+                    // Found .notify-user-container — best quality!
+                    let preview: String = raw.text_preview.as_deref()
+                        .unwrap_or("").chars().take(60).collect();
+                    info!("📋 [ctx={}, NOTIFY] {} items, preview: {}",
+                        ctx.id, raw.notify_count, preview);
+                    return Ok(build_status(raw));
+                }
+            }
+        }
     }
 
-    let latest_response = if raw.has_completed {
-        let preview: String = raw.text_preview.as_deref().unwrap_or("").chars().take(80).collect();
-        info!(
-            "📋 Found {} content children, preview: {}...",
-            raw.notify_count, preview
-        );
-        Some(CompletedResponse {
+    // Also check default context for .notify-user-container
+    if let Ok(result) = cdp.evaluate(EXTRACT_JS).await {
+        if let Some(raw) = parse_result(&result) {
+            if raw.has_completed {
+                let source = raw.source.as_deref().unwrap_or("?");
+                let preview: String = raw.text_preview.as_deref()
+                    .unwrap_or("").chars().take(60).collect();
+                info!("📋 [default, {}] {} items, preview: {}",
+                    source, raw.notify_count, preview);
+                return Ok(build_status(raw));
+            }
+        }
+    }
+
+    // Try fallback from any context
+    for ctx in &contexts {
+        if let Ok(result) = cdp.evaluate_in_context(ctx.id, EXTRACT_JS).await {
+            if let Some(raw) = parse_result(&result) {
+                if raw.has_completed {
+                    let preview: String = raw.text_preview.as_deref()
+                        .unwrap_or("").chars().take(60).collect();
+                    debug!("📋 [ctx={}, fallback] {} items, preview: {}",
+                        ctx.id, raw.notify_count, preview);
+                    return Ok(build_status(raw));
+                }
+            }
+        }
+    }
+
+    debug!("📋 No chat content found across {} contexts", contexts.len());
+    Ok(ChatStatus {
+        has_completed: false,
+        latest_response: None,
+        notify_count: 0,
+    })
+}
+
+fn build_status(raw: RawResult) -> ChatStatus {
+    ChatStatus {
+        has_completed: true,
+        latest_response: Some(CompletedResponse {
             html: raw.html.unwrap_or_default(),
             text_preview: raw.text_preview.unwrap_or_default(),
             text_length: raw.text_length.unwrap_or(0),
-        })
-    } else {
-        None
-    };
-
-    Ok(ChatStatus {
-        has_completed: raw.has_completed,
-        latest_response,
+        }),
         notify_count: raw.notify_count,
-    })
+    }
 }

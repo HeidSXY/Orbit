@@ -465,6 +465,25 @@ body {
     background: rgba(255, 255, 255, 0.05);
 }
 
+/* Thinking block */
+.response-content details.thinking {
+    margin: 4px 0 8px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.03);
+    font-size: 12px;
+    color: var(--text-dim);
+}
+
+.response-content details.thinking summary {
+    cursor: pointer;
+    font-style: italic;
+}
+
+.response-content details.thinking summary::marker {
+    font-size: 10px;
+}
+
 /* Sent message card */
 .sent-card {
     align-self: flex-end;

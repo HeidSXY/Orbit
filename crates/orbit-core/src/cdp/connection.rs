@@ -216,9 +216,17 @@ impl CdpConnection {
         // Enable necessary CDP domains
         conn.send_command("Runtime.enable", Value::Null).await?;
         conn.send_command("Page.enable", Value::Null).await?;
+        // Auto-attach to child targets (extension webviews, iframes) — this is how
+        // Puppeteer discovers extension frames containing .notify-user-container
+        let _ = conn.send_command("Target.setAutoAttach", serde_json::json!({
+            "autoAttach": true,
+            "waitForDebuggerOnStart": false,
+            "flatten": true
+        })).await;
 
         // Give time for Runtime.executionContextCreated events to arrive
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        // (including from auto-attached child targets)
+        tokio::time::sleep(Duration::from_millis(1500)).await;
 
         let ctx_count = conn.runtime_contexts.lock().await.len();
         info!("✅ CDP connected successfully ({} runtime contexts)", ctx_count);
