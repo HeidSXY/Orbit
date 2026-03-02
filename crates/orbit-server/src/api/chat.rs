@@ -126,6 +126,7 @@ pub async fn eval_js(
 
 /// GET /api/artifact?title=... — Read artifact file from brain dir
 pub async fn get_artifact(
+    axum::extract::State(state): axum::extract::State<std::sync::Arc<crate::state::AppState>>,
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> Json<serde_json::Value> {
     let title = params.get("title").cloned().unwrap_or_default();
@@ -133,7 +134,10 @@ pub async fn get_artifact(
         return Json(serde_json::json!({ "ok": false, "error": "missing title param" }));
     }
 
-    match orbit_core::engine::artifact::find_artifact(&title) {
+    // Try to extract conversation ID from CDP page URL
+    let conversation_id = extract_conversation_id(&state).await;
+
+    match orbit_core::engine::artifact::find_artifact(&title, conversation_id.as_deref()) {
         Some(content) => {
             // Convert markdown to simple HTML (basic)
             let html = markdown_to_html(&content);
@@ -150,6 +154,37 @@ pub async fn get_artifact(
             "error": format!("artifact '{}' not found", title),
         })),
     }
+}
+
+/// Extract conversation ID from the connected page URL.
+/// Antigravity URLs contain a UUID-like conversation ID in their path.
+async fn extract_conversation_id(
+    state: &std::sync::Arc<crate::state::AppState>,
+) -> Option<String> {
+    let cdp = state.cdp_connection.read().await;
+    let cdp = cdp.as_ref()?;
+
+    // Get the page URL via CDP
+    let url = cdp
+        .evaluate("window.location.href")
+        .await
+        .ok()?
+        .as_str()
+        .map(|s| s.to_string())?;
+
+    // Extract UUID-like conversation ID from URL
+    // Pattern: anything/<uuid>/anything
+    let uuid_re = regex_lite::Regex::new(
+        r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+    ).ok()?;
+
+    if let Some(m) = uuid_re.find(&url) {
+        let conv_id = m.as_str().to_string();
+        tracing::info!("🔍 Extracted conversation ID from URL: {}", conv_id);
+        return Some(conv_id);
+    }
+
+    None
 }
 
 /// Markdown → HTML conversion with table, bold, code block support
