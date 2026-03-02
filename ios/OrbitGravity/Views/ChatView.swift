@@ -14,41 +14,44 @@ struct ChatView: View {
             // Phase bar
             PhaseBarView(phase: vm.phase, model: vm.model, statusText: vm.statusText)
 
-            // Reconnect banner
+            // P1-7: Reconnect banner
             if vm.showReconnectBanner {
-                Text("Connection lost · Reconnecting...")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color(hex: 0xfca5a5))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                    .background(Color.error.opacity(0.2))
+                HStack(spacing: 6) {
+                    ProgressView()
+                        .scaleEffect(0.6)
+                        .tint(Color(hex: 0xfca5a5))
+                    Text("Connection lost · Reconnecting...")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color(hex: 0xfca5a5))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+                .background(Color.error.opacity(0.2))
             }
 
-            // Chat messages
+            // Chat messages — P1-6: interleaved timeline
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 12) {
-                        if vm.showEmptyState && vm.turns.isEmpty && vm.sentMessages.isEmpty {
+                        if vm.showEmptyState && vm.chatItems.isEmpty {
                             emptyState
                         }
 
-                        // Interleave sent messages and responses
-                        ForEach(vm.sentMessages) { msg in
-                            sentBubble(msg.text)
-                                .id("sent-\(msg.id)")
-                        }
-
-                        ForEach(vm.turns) { turn in
-                            ResponseCardView(turn: turn)
-                                .id("turn-\(turn.id)")
+                        ForEach(vm.chatItems) { item in
+                            switch item {
+                            case .sent(let msg):
+                                sentBubble(msg.text)
+                            case .turn(let turn):
+                                ResponseCardView(turn: turn)
+                            }
                         }
                     }
                     .padding(16)
                 }
-                .onChange(of: vm.turns.count) {
-                    if let last = vm.turns.last {
+                .onChange(of: vm.chatItems.count) {
+                    if let last = vm.chatItems.last {
                         withAnimation {
-                            proxy.scrollTo("turn-\(last.id)", anchor: .bottom)
+                            proxy.scrollTo(last.id, anchor: .bottom)
                         }
                     }
                 }
@@ -94,19 +97,21 @@ struct ChatView: View {
                     .lineLimit(1)
             }
             Spacer()
-            HStack(spacing: 8) {
+            HStack(spacing: 12) {
+                // Connection status dot
                 Circle()
-                    .fill(vm.ws.isConnected ? Color.success : Color.error)
+                    .fill(vm.isWsConnected ? Color.success : Color.error)
                     .frame(width: 8, height: 8)
+                // Settings
                 Button { vm.showSettings = true } label: {
-                    Text("⚙")
-                        .font(.system(size: 18))
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 16))
                         .foregroundStyle(Color.textSecondary)
                 }
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.vertical, 10)
         .background(Color.black.opacity(0.3))
         .overlay(alignment: .bottom) {
             Rectangle()
@@ -153,31 +158,34 @@ struct ChatView: View {
     private var actionBar: some View {
         VStack(spacing: 8) {
             // Context action buttons
-            HStack(spacing: 8) {
-                if vm.phase == .needs_action {
-                    Button { vm.doAccept() } label: {
-                        Label("Accept", systemImage: "checkmark")
-                            .font(.system(size: 13, weight: .semibold))
-                    }
-                    .buttonStyle(ActionButtonStyle(color: .success))
+            if vm.phase == .needs_action || vm.phase == .working {
+                HStack(spacing: 8) {
+                    if vm.phase == .needs_action {
+                        Button { vm.doAccept() } label: {
+                            Label("Accept", systemImage: "checkmark")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        .buttonStyle(ActionButtonStyle(color: Color.success))
 
-                    Button { vm.doReject() } label: {
-                        Label("Reject", systemImage: "xmark")
-                            .font(.system(size: 13, weight: .semibold))
+                        Button { vm.doReject() } label: {
+                            Label("Reject", systemImage: "xmark")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        .buttonStyle(ActionButtonStyle(color: Color.error))
                     }
-                    .buttonStyle(ActionButtonStyle(color: .error))
-                }
 
-                if vm.phase == .working {
-                    Button { vm.doStop() } label: {
-                        Label("Stop", systemImage: "stop.fill")
-                            .font(.system(size: 13, weight: .semibold))
+                    if vm.phase == .working {
+                        Button { vm.doStop() } label: {
+                            Label("Stop", systemImage: "stop.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        .buttonStyle(ActionButtonStyle(color: Color.error))
                     }
-                    .buttonStyle(ActionButtonStyle(color: .error))
                 }
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, alignment: .leading)
 
             // Input row
             HStack(spacing: 8) {
@@ -208,6 +216,7 @@ struct ChatView: View {
         }
         .padding(.top, 8)
         .background(Color.black.opacity(0.2))
+        .animation(.easeInOut(duration: 0.2), value: vm.phase)
     }
 
     private func send() {

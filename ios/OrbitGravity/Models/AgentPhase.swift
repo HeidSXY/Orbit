@@ -15,9 +15,9 @@ enum AgentPhase: String, Codable {
 
     var dotColor: Color {
         switch self {
-        case .idle: .success
-        case .working: .warning
-        case .needs_action: .orange
+        case .idle: Color.success
+        case .working: Color.warning
+        case .needs_action: Color(hex: 0xf97316) // P2-11 fix: match web orange
         }
     }
 
@@ -25,7 +25,7 @@ enum AgentPhase: String, Codable {
         switch self {
         case .idle: Color.success.opacity(0.1)
         case .working: Color.warning.opacity(0.15)
-        case .needs_action: Color.orange.opacity(0.2)
+        case .needs_action: Color(hex: 0xf97316).opacity(0.2)
         }
     }
 

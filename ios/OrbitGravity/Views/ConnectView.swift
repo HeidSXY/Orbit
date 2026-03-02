@@ -135,8 +135,8 @@ struct ConnectView: View {
 
     private func connect() {
         error = nil
-        let cleanURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        var cleanURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        while cleanURL.hasSuffix("/") { cleanURL.removeLast() }
         let server = OrbitServer(url: cleanURL, token: token.trimmingCharacters(in: .whitespaces))
         isChecking = true
 

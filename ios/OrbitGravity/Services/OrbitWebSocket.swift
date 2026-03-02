@@ -7,8 +7,9 @@ final class OrbitWebSocket {
 
     // Callbacks
     var onStateUpdate: ((AgentPhase, String?, String?) -> Void)?
-    var onHistory: ([[String: Any]]) -> Void = { _ in }
+    var onHistory: (([[String: Any]]) -> Void)?
     var onCompletedResponse: (([String: Any]) -> Void)?
+    var onConnectionChange: ((Bool) -> Void)?
 
     private var webSocketTask: URLSessionWebSocketTask?
     private var server: OrbitServer?
@@ -24,38 +25,53 @@ final class OrbitWebSocket {
     func disconnect() {
         shouldReconnect = false
         reconnectTask?.cancel()
+        reconnectTask = nil
         webSocketTask?.cancel(with: .normalClosure, reason: nil)
         webSocketTask = nil
         isConnected = false
+        onConnectionChange?(false)
     }
 
     private func doConnect() {
         guard let server, let url = URL(string: server.wsURL) else { return }
+
+        // Clean up previous task
+        webSocketTask?.cancel(with: .normalClosure, reason: nil)
 
         let session = URLSession(configuration: .default)
         let task = session.webSocketTask(with: url)
         webSocketTask = task
         task.resume()
 
-        isConnected = true
-        listen()
+        // P0-3 fix: don't set isConnected = true here.
+        // Wait for the first successful receive to confirm connection.
+        listen(isFirstMessage: true)
     }
 
-    private func listen() {
+    private func listen(isFirstMessage: Bool = false) {
         webSocketTask?.receive { [weak self] result in
+            guard let self else { return }
             switch result {
             case .success(let message):
+                // P0-3 fix: mark as connected on first successful receive
+                if isFirstMessage {
+                    Task { @MainActor in
+                        self.isConnected = true
+                        self.onConnectionChange?(true)
+                    }
+                }
                 switch message {
                 case .string(let text):
-                    self?.handleMessage(text)
+                    self.handleMessage(text)
                 default:
                     break
                 }
-                self?.listen() // Continue listening
+                self.listen() // Continue listening
             case .failure:
                 Task { @MainActor in
-                    self?.isConnected = false
-                    self?.scheduleReconnect()
+                    self.isConnected = false
+                    self.onConnectionChange?(false)
+                    self.scheduleReconnect()
                 }
             }
         }
@@ -78,7 +94,7 @@ final class OrbitWebSocket {
 
             case "history":
                 if let turns = msgData["turns"] as? [[String: Any]] {
-                    onHistory(turns)
+                    onHistory?(turns)
                 }
 
             case "completed_response":

@@ -40,13 +40,23 @@ struct ResponseCardView: View {
             .foregroundStyle(turn.isNotify ? Color.success : Color.accentLavender)
 
             // HTML Content via WKWebView
-            HTMLWebView(html: turn.html, dynamicHeight: $webviewHeight, onArtifactOpen: { title in
-                vm.openArtifact(title: title)
+            HTMLWebView(html: turn.html, dynamicHeight: $webviewHeight, onAction: { action, title in
+                handleAction(action, title: title)
             })
-            .frame(height: min(webviewHeight, 400))
-            .clipShape(RoundedRectangle(cornerRadius: 0))
+            .frame(height: min(webviewHeight, 600))
         }
         .glassBackground()
+    }
+
+    private func handleAction(_ action: String, title: String) {
+        switch action {
+        case "open-artifact":
+            vm.openArtifact(title: title)
+        case "proceed":
+            vm.clickProceed()
+        default:
+            break
+        }
     }
 
     private func formatTime(_ iso: String) -> String {
@@ -61,11 +71,11 @@ struct ResponseCardView: View {
     }
 }
 
-// MARK: - WKWebView wrapper
+// MARK: - WKWebView wrapper (P0-1 + P0-2 fixed)
 struct HTMLWebView: UIViewRepresentable {
     let html: String
     @Binding var dynamicHeight: CGFloat
-    var onArtifactOpen: ((String) -> Void)?
+    var onAction: ((String, String) -> Void)?
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -74,8 +84,9 @@ struct HTMLWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
 
-        // Register message handler for artifact open
-        config.userContentController.add(context.coordinator, name: "orbitAction")
+        // Use a wrapper to avoid strong-reference retain cycle (P0-1 fix)
+        let handler = WeakScriptMessageHandler(delegate: context.coordinator)
+        config.userContentController.add(handler, name: "orbitAction")
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.isOpaque = false
@@ -83,12 +94,21 @@ struct HTMLWebView: UIViewRepresentable {
         webView.scrollView.backgroundColor = .clear
         webView.scrollView.isScrollEnabled = false
         webView.navigationDelegate = context.coordinator
+        context.coordinator.webView = webView
         return webView
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {
+        // P0-2 fix: only reload if HTML actually changed
+        guard context.coordinator.lastHTML != html else { return }
+        context.coordinator.lastHTML = html
         let styledHTML = wrapHTML(html)
         webView.loadHTMLString(styledHTML, baseURL: nil)
+    }
+
+    static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+        // P0-1 fix: clean up script message handler to break retain cycle
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "orbitAction")
     }
 
     private func wrapHTML(_ content: String) -> String {
@@ -236,8 +256,23 @@ struct HTMLWebView: UIViewRepresentable {
         """
     }
 
+    // P0-1 fix: weak wrapper to avoid retain cycle
+    class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+        weak var delegate: WKScriptMessageHandler?
+
+        init(delegate: WKScriptMessageHandler) {
+            self.delegate = delegate
+        }
+
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            delegate?.userContentController(controller, didReceive: message)
+        }
+    }
+
     class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         var parent: HTMLWebView
+        var lastHTML: String = ""
+        weak var webView: WKWebView?
 
         init(_ parent: HTMLWebView) {
             self.parent = parent
@@ -247,14 +282,14 @@ struct HTMLWebView: UIViewRepresentable {
             guard let body = message.body as? [String: Any],
                   let action = body["action"] as? String else { return }
 
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
                 switch action {
-                case "open-artifact":
+                case "open-artifact", "proceed":
                     let title = body["title"] as? String ?? ""
-                    self.parent.onArtifactOpen?(title)
+                    self?.parent.onAction?(action, title)
                 case "resize":
                     if let h = body["height"] as? CGFloat {
-                        self.parent.dynamicHeight = h + 4
+                        self?.parent.dynamicHeight = h + 4
                     }
                 default:
                     break

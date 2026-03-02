@@ -1,7 +1,7 @@
 import Foundation
 
 /// A chat turn displayed in the UI
-struct ChatTurn: Identifiable {
+struct ChatTurn: Identifiable, Equatable {
     let id: String
     let html: String
     let textPreview: String
@@ -12,6 +12,14 @@ struct ChatTurn: Identifiable {
 
     var isNotify: Bool { source == "notify" }
 
+    /// Parse the ISO timestamp for sorting (P1-6)
+    var parsedDate: Date? {
+        guard let createdAt, !createdAt.isEmpty else { return nil }
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withFullDate, .withTime, .withColonSeparatorInTime]
+        return formatter.date(from: createdAt + "Z")
+    }
+
     init(from dict: [String: Any], isLive: Bool = false) {
         self.id = dict["id"] as? String ?? UUID().uuidString
         self.html = dict["html"] as? String ?? ""
@@ -20,6 +28,10 @@ struct ChatTurn: Identifiable {
         self.phase = dict["phase"] as? String
         self.createdAt = dict["created_at"] as? String
         self.isLive = isLive
+    }
+
+    static func == (lhs: ChatTurn, rhs: ChatTurn) -> Bool {
+        lhs.id == rhs.id && lhs.html == rhs.html && lhs.isLive == rhs.isLive
     }
 }
 
