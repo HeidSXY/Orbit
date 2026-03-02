@@ -122,6 +122,21 @@ pub fn spawn_poller(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
                     // Store for new WS clients
                     *state.last_response.write().await = Some(payload);
 
+                    // Persist turn when AI just finished (Working→Idle)
+                    if just_finished {
+                        let session_id = state.current_session_id.read().await.clone();
+                        if let Some(ref sid) = session_id {
+                            if let Err(e) = state.store.insert_turn(
+                                sid,
+                                &response.html,
+                                &response.text_preview,
+                                &response.source,
+                            ) {
+                                tracing::error!("Store error: {}", e);
+                            }
+                        }
+                    }
+
                     last_content_hash = content_hash;
                 }
             }

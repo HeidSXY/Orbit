@@ -3,6 +3,8 @@ use std::sync::Arc;
 use orbit_core::cdp::CdpConnection;
 use tokio::sync::RwLock;
 
+use crate::store::Store;
+
 /// Shared application state
 pub struct AppState {
     pub cdp_host: String,
@@ -12,10 +14,12 @@ pub struct AppState {
     pub connected_target_id: RwLock<Option<String>>,
     pub ws_clients: ws_hub::WsHub,
     pub last_response: RwLock<Option<serde_json::Value>>,
+    pub store: Store,
+    pub current_session_id: RwLock<Option<String>>,
 }
 
 impl AppState {
-    pub fn new(cdp_host: String, cdp_port: u16, auth_token: String) -> Self {
+    pub fn new(cdp_host: String, cdp_port: u16, auth_token: String, store: Store) -> Self {
         Self {
             cdp_host,
             cdp_port,
@@ -24,6 +28,8 @@ impl AppState {
             connected_target_id: RwLock::new(None),
             ws_clients: ws_hub::WsHub::new(),
             last_response: RwLock::new(None),
+            store,
+            current_session_id: RwLock::new(None),
         }
     }
 

@@ -37,8 +37,38 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
     let client_id = state.ws_clients.add_client().await;
     let mut event_rx = state.ws_clients.subscribe();
 
-    // Send cached last response to new client immediately
+    // Send turn history for current session
     {
+        let session_id = state.current_session_id.read().await.clone();
+        if let Some(ref sid) = session_id {
+            match state.store.get_turns(sid) {
+                Ok(turns) if !turns.is_empty() => {
+                    let turn_data: Vec<serde_json::Value> = turns
+                        .iter()
+                        .map(|t| {
+                            serde_json::json!({
+                                "id": t.id,
+                                "html": t.ai_html,
+                                "text_preview": t.ai_text,
+                                "source": t.source,
+                                "created_at": t.created_at,
+                            })
+                        })
+                        .collect();
+                    let msg = serde_json::json!({
+                        "type": "history",
+                        "data": { "turns": turn_data, "session_id": sid },
+                    });
+                    let _ = sender
+                        .send(axum::extract::ws::Message::Text(msg.to_string().into()))
+                        .await;
+                    tracing::info!("📜 Sent {} history turns to new client", turns.len());
+                }
+                _ => {}
+            }
+        }
+
+        // Also send latest live response if any
         let last = state.last_response.read().await;
         if let Some(ref payload) = *last {
             let msg = serde_json::json!({

@@ -9,6 +9,7 @@ mod app;
 mod embed;
 mod poller;
 mod state;
+mod store;
 mod ws;
 
 /// Orbit — Remote control companion for Antigravity IDE
@@ -55,11 +56,25 @@ async fn main() {
     info!("🔑 Auth token:  {}", token);
     info!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
 
+    // Open SQLite store
+    let db_path = std::env::current_dir()
+        .unwrap_or_default()
+        .join("data")
+        .join("orbit.db");
+    let store = match store::Store::open(&db_path) {
+        Ok(s) => s,
+        Err(e) => {
+            error!("❌ Failed to open database: {}", e);
+            std::process::exit(1);
+        }
+    };
+
     // Create shared application state
     let app_state = Arc::new(state::AppState::new(
         cli.cdp_host.clone(),
         cli.cdp_port,
         token.clone(),
+        store,
     ));
 
     // Spawn background poller (chat + state extraction)

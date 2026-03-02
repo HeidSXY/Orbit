@@ -393,6 +393,18 @@ body {
     background: var(--bg-glass);
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: var(--radius);
+    margin-bottom: 8px;
+}
+
+.response-card:last-child {
+    margin-bottom: 0;
+}
+
+.turn-timestamp {
+    padding: 4px 12px;
+    font-size: 10px;
+    color: rgba(255, 255, 255, 0.35);
+    letter-spacing: 0.5px;
 }
 
 .response-badge {
@@ -416,7 +428,7 @@ body {
     line-height: 1.6;
     overflow-x: hidden;
     overflow-y: auto;
-    max-height: 60vh;
+    max-height: 400px;
     word-break: break-word;
     overflow-wrap: break-word;
 }

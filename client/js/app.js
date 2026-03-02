@@ -123,12 +123,29 @@
     // ─── Display completed response ───
     function showCompletedResponse(html, textPreview, notifyCount, source) {
         els.emptyState.style.display = 'none';
-        // Clear previous content (replace, not append)
-        const existingCards = els.chatMessages.querySelectorAll('.response-card');
-        existingCards.forEach(c => c.remove());
 
+        // Remove the "live" card if present (it will be replaced by the saved version)
+        const liveCard = els.chatMessages.querySelector('.response-card.live');
+        if (liveCard) liveCard.remove();
+
+        appendTurnCard(html, source, null);
+
+        // Auto-scroll
+        els.chatMessages.scrollTop = els.chatMessages.scrollHeight;
+    }
+
+    // ─── Append a single turn card to the chat ───
+    function appendTurnCard(html, source, timestamp) {
         const card = document.createElement('div');
         card.className = 'response-card';
+
+        // Timestamp header if available
+        if (timestamp) {
+            const ts = document.createElement('div');
+            ts.className = 'turn-timestamp';
+            ts.textContent = formatTime(timestamp);
+            card.appendChild(ts);
+        }
 
         const badge = document.createElement('div');
         badge.className = 'response-badge' + (source === 'notify' ? '' : ' badge-fallback');
@@ -143,13 +160,37 @@
         card.appendChild(content);
 
         els.chatMessages.appendChild(card);
-        // Auto-scroll: both the chat container and the response content
-        els.chatMessages.scrollTop = els.chatMessages.scrollHeight;
-        const contentEl = card.querySelector('.response-content');
-        if (contentEl) {
-            requestAnimationFrame(() => {
-                contentEl.scrollTop = contentEl.scrollHeight;
-            });
+        return card;
+    }
+
+    // ─── Show history: render all historical turns ───
+    function showHistory(turns) {
+        if (!turns || turns.length === 0) return;
+
+        els.emptyState.style.display = 'none';
+
+        // Clear existing cards
+        const existing = els.chatMessages.querySelectorAll('.response-card');
+        existing.forEach(c => c.remove());
+
+        // Render each historical turn
+        turns.forEach(turn => {
+            appendTurnCard(turn.html, turn.source || 'tailwind', turn.created_at);
+        });
+
+        // Auto-scroll to latest
+        requestAnimationFrame(() => {
+            els.chatMessages.scrollTop = els.chatMessages.scrollHeight;
+        });
+    }
+
+    // ─── Format timestamp ───
+    function formatTime(isoString) {
+        try {
+            const d = new Date(isoString + 'Z'); // SQLite stores UTC
+            return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        } catch {
+            return '';
         }
     }
 
@@ -261,6 +302,10 @@
         switch (msg.type) {
             case 'state_update':
                 updatePhase(msg.data.phase, msg.data.model, msg.data.status_text);
+                break;
+
+            case 'history':
+                showHistory(msg.data.turns);
                 break;
 
             case 'completed_response':

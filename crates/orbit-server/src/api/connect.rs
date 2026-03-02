@@ -94,6 +94,27 @@ pub async fn connect_to_window(
         *target_id = Some(req.target_id.clone());
     }
 
+    // Persist session
+    let session_id = {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        target.title.hash(&mut hasher);
+        format!("{:016x}", hasher.finish())
+    };
+    let project = target.project_name().unwrap_or_default();
+    if let Err(e) = state.store.ensure_session(
+        &session_id,
+        &project,
+        &target.title,
+        &target.url,
+    ) {
+        error!("Store error: {}", e);
+    }
+    {
+        let mut sid = state.current_session_id.write().await;
+        *sid = Some(session_id.clone());
+    }
+
     // Broadcast connection event
     state.ws_clients.broadcast(
         "connection",
@@ -101,7 +122,8 @@ pub async fn connect_to_window(
             "status": "connected",
             "target_id": req.target_id,
             "title": target.title,
-            "project": target.project_name(),
+            "project": project,
+            "session_id": session_id,
         }),
     );
 
@@ -111,7 +133,8 @@ pub async fn connect_to_window(
         "ok": true,
         "target_id": req.target_id,
         "title": target.title,
-        "project": target.project_name(),
+        "project": project,
+        "session_id": session_id,
     })))
 }
 
