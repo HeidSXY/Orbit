@@ -24,6 +24,9 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/accept", axum::routing::post(actions::accept))
         .route("/reject", axum::routing::post(actions::reject))
         .route("/stop", axum::routing::post(actions::stop))
+        .route("/eval", axum::routing::post(chat::eval_js))
+        .route("/artifact", axum::routing::get(chat::get_artifact))
+        .route("/click", axum::routing::post(chat::click_button))
         .route(
             "/antigravity-state",
             axum::routing::get(actions::get_antigravity_state),

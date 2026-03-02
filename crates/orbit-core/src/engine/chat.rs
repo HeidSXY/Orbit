@@ -35,12 +35,35 @@ const EXTRACT_JS: &str = r#"
         var last = containers[containers.length - 1];
         var clone = last.cloneNode(true);
         clone.querySelectorAll('svg').forEach(function(s) { s.remove(); });
-        clone.querySelectorAll('button').forEach(function(b) { b.remove(); });
-        // Remove <style> tags too
         clone.querySelectorAll('style').forEach(function(s) { s.remove(); });
+        
+        // Process buttons: preserve Open/Proceed, remove others (Good/Bad)
+        var artifactTitles = [];
+        clone.querySelectorAll('button').forEach(function(b) {
+            var txt = (b.innerText || '').trim();
+            if (txt === 'Open') {
+                // Find artifact title: sibling span with file name
+                var card = b.closest('[class*="rounded-md"]');
+                if (card) {
+                    var spans = card.querySelectorAll('span');
+                    for (var si = 0; si < spans.length; si++) {
+                        var st = (spans[si].innerText || '').trim();
+                        if (st.length > 3 && st !== 'Open' && st !== 'Proceed') {
+                            artifactTitles.push(st);
+                            break;
+                        }
+                    }
+                }
+                b.setAttribute('data-orbit-action', 'open-artifact');
+                b.setAttribute('data-artifact-title', artifactTitles[artifactTitles.length - 1] || '');
+            } else if (txt === 'Proceed') {
+                b.setAttribute('data-orbit-action', 'proceed');
+            } else {
+                b.remove(); // Remove Good/Bad/other buttons
+            }
+        });
+        
         var text = (clone.innerText || '').trim();
-
-        // Validate: skip if text is CSS garbage
         var isCss = /^\s*(@keyframes|@media|\/\*|\.[\w-]+\s*\{|--[\w-]+:)/m.test(text);
         if (!isCss && text.length > 2) {
             return JSON.stringify({
@@ -50,6 +73,7 @@ const EXTRACT_JS: &str = r#"
                 html: clone.innerHTML,
                 text_preview: text.substring(0, 500),
                 text_length: text.length,
+                artifact_titles: artifactTitles,
             });
         }
     }

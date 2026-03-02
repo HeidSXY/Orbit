@@ -146,6 +146,71 @@
         els.chatMessages.scrollTop = els.chatMessages.scrollHeight;
     }
 
+    // ─── Open/Proceed button click handler (event delegation) ───
+    document.addEventListener('click', async function (e) {
+        const btn = e.target.closest('[data-orbit-action]');
+        if (!btn) return;
+
+        const action = btn.getAttribute('data-orbit-action');
+
+        if (action === 'open-artifact') {
+            const title = btn.getAttribute('data-artifact-title') || 'Artifact';
+            btn.textContent = '⏳';
+            try {
+                const resp = await fetch('/api/artifact?token=' + TOKEN + '&title=' + encodeURIComponent(title));
+                const data = await resp.json();
+                if (data.ok) {
+                    openArtifactModal(data.title, data.html);
+                } else {
+                    showToast('⚠️ ' + (data.error || 'Failed to load'), 'error');
+                }
+            } catch (err) {
+                showToast('⚠️ Network error', 'error');
+            }
+            btn.textContent = 'Open';
+        }
+
+        if (action === 'proceed') {
+            btn.textContent = '⏳';
+            try {
+                const resp = await fetch('/api/click?token=' + TOKEN, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ button_text: 'Proceed' }),
+                });
+                const data = await resp.json();
+                if (data.ok) {
+                    btn.textContent = '✓ Done';
+                    btn.style.opacity = '0.5';
+                    btn.style.pointerEvents = 'none';
+                    showToast('✅ Proceed clicked', 'success');
+                } else {
+                    btn.textContent = 'Proceed';
+                    showToast('⚠️ ' + (data.error || 'Failed'), 'error');
+                }
+            } catch (err) {
+                btn.textContent = 'Proceed';
+                showToast('⚠️ Network error', 'error');
+            }
+        }
+    });
+
+    // ─── Artifact modal ───
+    function openArtifactModal(title, html) {
+        document.getElementById('artifact-modal-title').textContent = title;
+        document.getElementById('artifact-modal-body').innerHTML = html;
+        document.getElementById('artifact-modal').classList.add('active');
+    }
+
+    function closeArtifactModal() {
+        document.getElementById('artifact-modal').classList.remove('active');
+    }
+
+    document.getElementById('artifact-modal-close').addEventListener('click', closeArtifactModal);
+    document.getElementById('artifact-modal').addEventListener('click', function (e) {
+        if (e.target === this) closeArtifactModal();  // Click outside to close
+    });
+
     // ─── WebSocket ───
     function connectWs() {
         const proto = location.protocol === 'https:' ? 'wss' : 'ws';
