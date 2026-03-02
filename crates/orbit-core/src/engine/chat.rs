@@ -89,7 +89,14 @@ const EXTRACT_JS: &str = r#"
     }
 
     // ═══ FALLBACK: Tailwind container — LAST TURN ONLY ═══
-    // Strategy: clone the AI response div and clean UI chrome, preserving structure
+    // Based on DOM forensics: turn has 3 children:
+    //   [0] = user bubble (rounded-lg bg-gray-500/10)
+    //   [1] = AI area → child[0] = content div (flex flex-col space-y-2) with N children
+    //         Each child is a "flex flex-row" div:
+    //         - has "my-2" → AI prose (thinking or response text)
+    //         - no "my-2"  → tool call (Searched / Ran command / Created)
+    //   [2] = hidden feedback (whitespace-nowrap hidden opacity-0)
+    
     var allDivs = document.querySelectorAll('div');
     var container = null;
     for (var i = 0; i < allDivs.length; i++) {
@@ -102,7 +109,6 @@ const EXTRACT_JS: &str = r#"
             }
         }
     }
-
     if (!container) {
         return JSON.stringify({ has_completed: false, notify_count: 0 });
     }
@@ -114,120 +120,148 @@ const EXTRACT_JS: &str = r#"
         var text = (children[ci].innerText || '').trim();
         if (text.length < 3) continue;
         if (/^\s*\/\*/.test(text) || text.indexOf('--color-') >= 0) continue;
-        if (/^(Good|Bad)\s*$/i.test(text) || text === 'Good\nBad') continue;
         lastChild = children[ci];
         break;
     }
-
     if (!lastChild) {
         return JSON.stringify({ has_completed: false, notify_count: 0 });
     }
 
-    // The turn has ~3 children: [0]=user bubble, [1]=AI response, [2]=hidden feedback
-    // Find the AI response div (the one with actual content, not the user bubble)
-    var aiDiv = null;
-    var userBubbleText = '';
+    // Navigate: turn → child[1] (AI area) → child[0] (content div)
+    // Find the AI area: skip user bubble (rounded+bg-) and hidden feedback
+    var contentDiv = null;
     for (var ti = 0; ti < lastChild.children.length; ti++) {
         var kid = lastChild.children[ti];
         var kidCls = (kid.className || '').toString();
-        var kidText = (kid.innerText || '').trim();
-        // Skip hidden elements
         if (kidCls.indexOf('hidden') >= 0 || kidCls.indexOf('opacity-0') >= 0) continue;
-        // Skip feedback area (Good/Bad only)
-        if (/^(Good|Bad|Good\s*Bad|Bad\s*Good)\s*$/i.test(kidText)) continue;
-        // User message bubble (rounded, colored bg)
-        if (kidCls.indexOf('rounded') >= 0 && kidCls.indexOf('bg-') >= 0 && kidText.length < 500) {
-            userBubbleText = kidText;
-            continue;
-        }
-        // The remaining big div is the AI response (pick the LONGEST one)
-        if (kidText.length > 10 && (!aiDiv || kidText.length > (aiDiv.innerText || '').length)) {
-            aiDiv = kid;
+        if (kidCls.indexOf('rounded') >= 0 && kidCls.indexOf('bg-') >= 0) continue;
+        // This is the AI area — get its first child (the content div)
+        var kidText = (kid.innerText || '').trim();
+        if (kidText.length > 10) {
+            contentDiv = kid.children[0] || kid;
+            break;
         }
     }
-
-    if (!aiDiv) {
-        // Fallback: use lastChild itself
-        aiDiv = lastChild;
+    if (!contentDiv || contentDiv.children.length === 0) {
+        contentDiv = lastChild; // ultimate fallback
     }
 
-    // Clone and clean the AI response div
-    var clone = aiDiv.cloneNode(true);
-
-    // Remove UI chrome
-    clone.querySelectorAll('svg').forEach(function(s) { s.remove(); });
-    clone.querySelectorAll('style').forEach(function(s) { s.remove(); });
-    // Remove feedback buttons (Good/Bad/Copy etc)
-    clone.querySelectorAll('button').forEach(function(b) {
-        var txt = (b.innerText || '').trim();
-        if (txt === 'Open') {
-            b.setAttribute('data-orbit-action', 'open-artifact');
-        } else if (txt === 'Proceed') {
-            b.setAttribute('data-orbit-action', 'proceed');
-        } else if (/^(Good|Bad|Copy|Copied|Retry)$/i.test(txt) || txt === '') {
-            b.remove();
-        }
-    });
-    // Remove hidden/invisible elements
-    clone.querySelectorAll('[class*="opacity-0"]').forEach(function(e) { e.remove(); });
-    clone.querySelectorAll('[class*="hidden"]').forEach(function(e) {
-        if (!e.closest('pre') && !e.closest('code')) e.remove();
-    });
-    // Remove feedback containers (whitespace-nowrap is a common marker)
-    clone.querySelectorAll('[class*="whitespace-nowrap"]').forEach(function(e) {
-        var t = (e.innerText || '').trim();
-        if (/^(Good|Bad|Good\s+Bad)\s*$/i.test(t)) e.remove();
-    });
-    // Remove any remaining elements that are just Good/Bad text
-    clone.querySelectorAll('div, span').forEach(function(e) {
-        var t = (e.innerText || '').trim();
-        if (t === 'Good' || t === 'Bad' || t === 'Good\nBad' || t === 'Good Bad') {
-            if (e.children.length <= 1) e.remove();
-        }
-    });
-
-    // Extract thinking header if present
-    var thinkHeader = '';
-    var thinkHtml = '';
-    var mainHtml = '';
-    var foundThought = false;
-
-    for (var di = 0; di < clone.children.length; di++) {
-        var child = clone.children[di];
-        var childText = (child.innerText || '').trim();
-
-        // Detect "Thought for Xs" block
-        if (!foundThought && /^Thought for /i.test(childText)) {
-            thinkHeader = childText.split('\n')[0]; // first line = header
-            // Rest is thinking content
-            var thinkRest = childText.split('\n').slice(1).join('\n').trim();
-            if (thinkRest.length > 0) {
-                thinkHtml = '<p class="think-body">' + 
-                    thinkRest.replace(/</g, '&lt;').replace(/\n/g, '<br>') + '</p>';
-            }
-            foundThought = true;
-            child.remove();
-            di--;
-            continue;
-        }
-    }
-
-    mainHtml = clone.innerHTML;
-
-    // Build output
+    // Process each child of the content div
     var htmlParts = [];
-    if (thinkHeader) {
-        htmlParts.push('<details class="thinking"><summary>💭 ' +
-            thinkHeader.replace(/</g, '&lt;') + '</summary>');
-        if (thinkHtml) htmlParts.push(thinkHtml);
-        htmlParts.push('</details>');
-    }
-    if (mainHtml.trim().length > 0) {
-        htmlParts.push('<div class="ai-response">' + mainHtml + '</div>');
+    var responseText = '';
+    var items = contentDiv.children;
+    
+    for (var idx = 0; idx < items.length; idx++) {
+        var el = items[idx];
+        var elCls = (el.className || '').toString();
+        var elText = (el.innerText || '').trim();
+        var isMyBlock = elCls.indexOf('my-2') >= 0; // AI prose block
+        
+        // Skip Good/Bad feedback
+        if (/^(Good|Bad|Good\s*Bad)\s*$/i.test(elText)) continue;
+        // Skip empty
+        if (elText.length < 1) continue;
+        
+        if (isMyBlock) {
+            // ═══ AI PROSE (thinking or response text) ═══
+            if (/^Thought for /i.test(elText)) {
+                // Thinking block — extract header and collapse
+                var thinkLines = elText.split('\n');
+                var thinkHeader = thinkLines[0];
+                var thinkBody = thinkLines.slice(1).join('\n').trim();
+                htmlParts.push('<details class="thinking"><summary>💭 ' +
+                    thinkHeader.replace(/</g, '&lt;') + '</summary>');
+                if (thinkBody.length > 0) {
+                    htmlParts.push('<p class="think-body">' +
+                        thinkBody.replace(/</g, '&lt;').replace(/\n/g, '<br>') + '</p>');
+                }
+                htmlParts.push('</details>');
+            } else {
+                // Regular AI response text
+                var formatted = elText
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/\n\n+/g, '</p><p>')
+                    .replace(/\n/g, '<br>');
+                htmlParts.push('<div class="ai-text"><p>' + formatted + '</p></div>');
+                responseText += elText + '\n';
+            }
+        } else {
+            // ═══ TOOL CALL (Searched / Ran command / Created / etc) ═══
+            var firstLine = elText.split('\n')[0].trim();
+            
+            if (/^Searched$/i.test(firstLine)) {
+                // Search result card
+                var searchLines = elText.split('\n');
+                var query = searchLines[1] || '';
+                var results = searchLines[2] || '';
+                htmlParts.push('<div class="tool-card search-card">' +
+                    '<div class="tool-header">🔍 Searched</div>' +
+                    '<div class="tool-body"><code>' + query.replace(/</g, '&lt;') + '</code>' +
+                    '<span class="tool-meta">' + results.replace(/</g, '&lt;') + '</span></div></div>');
+                    
+            } else if (/^Ran command$/i.test(firstLine)) {
+                // Terminal command card
+                var cmdLines = elText.split('\n');
+                // Find the line with $ (the actual command)
+                var cmdStr = '';
+                var outputLines = [];
+                var afterCmd = false;
+                for (var cl = 0; cl < cmdLines.length; cl++) {
+                    var cLine = cmdLines[cl].trim();
+                    if (cLine.indexOf('$') >= 0 && !afterCmd) {
+                        cmdStr = cLine;
+                        afterCmd = true;
+                    } else if (afterCmd) {
+                        // Skip UI text like "Always run", "Exit code N"
+                        if (/^(Always run|Exit code \d+|Relocate)$/i.test(cLine)) continue;
+                        outputLines.push(cLine);
+                    }
+                }
+                htmlParts.push('<div class="tool-card command-card">' +
+                    '<div class="tool-header">⚡ Terminal</div>' +
+                    '<pre class="command-pre"><code>' + 
+                    (cmdStr ? cmdStr.replace(/</g, '&lt;') + '\n' : '') +
+                    outputLines.join('\n').replace(/</g, '&lt;') + 
+                    '</code></pre></div>');
+                    
+            } else if (/^Created$/i.test(firstLine)) {
+                // File created card
+                var createLines = elText.split('\n');
+                var fileName = createLines[1] || '';
+                var diffInfo = createLines.slice(2).join(' ').trim();
+                htmlParts.push('<div class="tool-card created-card">' +
+                    '<div class="tool-header">📄 Created <code>' + 
+                    fileName.replace(/</g, '&lt;') + '</code>' +
+                    '<span class="tool-meta">' + diffInfo.replace(/</g, '&lt;') + '</span></div></div>');
+                    
+            } else if (/^(Edited|Modified)$/i.test(firstLine)) {
+                var editLines = elText.split('\n');
+                var editFile = editLines[1] || '';
+                var editInfo = editLines.slice(2).join(' ').trim();
+                htmlParts.push('<div class="tool-card edited-card">' +
+                    '<div class="tool-header">✏️ Edited <code>' +
+                    editFile.replace(/</g, '&lt;') + '</code>' +
+                    '<span class="tool-meta">' + editInfo.replace(/</g, '&lt;') + '</span></div></div>');
+                    
+            } else if (/^Read$/i.test(firstLine)) {
+                var readLines = elText.split('\n');
+                var readFile = readLines[1] || '';
+                htmlParts.push('<div class="tool-card read-card">' +
+                    '<div class="tool-header">📖 Read <code>' +
+                    readFile.replace(/</g, '&lt;') + '</code></div></div>');
+                    
+            } else {
+                // Unknown tool — render as generic card
+                htmlParts.push('<div class="tool-card generic-card">' +
+                    '<div class="tool-body"><pre>' + 
+                    elText.substring(0, 500).replace(/</g, '&lt;') + 
+                    '</pre></div></div>');
+            }
+        }
     }
 
-    var responseText = (clone.innerText || '').trim();
-    if (responseText.length < 1 && htmlParts.length === 0) {
+    if (htmlParts.length === 0) {
         return JSON.stringify({ has_completed: false, notify_count: 0 });
     }
 
