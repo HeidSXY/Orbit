@@ -130,15 +130,18 @@ const EXTRACT_JS: &str = r#"
     for (var ti = 0; ti < lastChild.children.length; ti++) {
         var kid = lastChild.children[ti];
         var kidCls = (kid.className || '').toString();
+        var kidText = (kid.innerText || '').trim();
         // Skip hidden elements
         if (kidCls.indexOf('hidden') >= 0 || kidCls.indexOf('opacity-0') >= 0) continue;
+        // Skip feedback area (Good/Bad only)
+        if (/^(Good|Bad|Good\s*Bad|Bad\s*Good)\s*$/i.test(kidText)) continue;
         // User message bubble (rounded, colored bg)
-        if (kidCls.indexOf('rounded') >= 0 && kidCls.indexOf('bg-') >= 0) {
-            userBubbleText = (kid.innerText || '').trim();
+        if (kidCls.indexOf('rounded') >= 0 && kidCls.indexOf('bg-') >= 0 && kidText.length < 500) {
+            userBubbleText = kidText;
             continue;
         }
-        // The remaining big div is the AI response
-        if ((kid.innerText || '').length > 10) {
+        // The remaining big div is the AI response (pick the LONGEST one)
+        if (kidText.length > 10 && (!aiDiv || kidText.length > (aiDiv.innerText || '').length)) {
             aiDiv = kid;
         }
     }
@@ -168,8 +171,19 @@ const EXTRACT_JS: &str = r#"
     // Remove hidden/invisible elements
     clone.querySelectorAll('[class*="opacity-0"]').forEach(function(e) { e.remove(); });
     clone.querySelectorAll('[class*="hidden"]').forEach(function(e) {
-        // Don't remove elements that are inside code blocks
         if (!e.closest('pre') && !e.closest('code')) e.remove();
+    });
+    // Remove feedback containers (whitespace-nowrap is a common marker)
+    clone.querySelectorAll('[class*="whitespace-nowrap"]').forEach(function(e) {
+        var t = (e.innerText || '').trim();
+        if (/^(Good|Bad|Good\s+Bad)\s*$/i.test(t)) e.remove();
+    });
+    // Remove any remaining elements that are just Good/Bad text
+    clone.querySelectorAll('div, span').forEach(function(e) {
+        var t = (e.innerText || '').trim();
+        if (t === 'Good' || t === 'Bad' || t === 'Good\nBad' || t === 'Good Bad') {
+            if (e.children.length <= 1) e.remove();
+        }
     });
 
     // Extract thinking header if present
