@@ -291,81 +291,98 @@ fn parse_result(val: &serde_json::Value) -> Option<RawResult> {
 }
 
 /// Extract the latest completed AI response from Antigravity.
-pub async fn extract_latest(cdp: &Arc<CdpConnection>) -> Result<ChatStatus> {
+/// When `working` is true, skip NOTIFY (which has stale content) and use
+/// the tailwind fallback that captures live thinking/command/edit content.
+pub async fn extract_latest(cdp: &Arc<CdpConnection>, working: bool) -> Result<ChatStatus> {
     let contexts = cdp.get_runtime_context_ids().await;
 
-    // Try each runtime context for .notify-user-container
-    let known_ids: Vec<u64> = contexts.iter().map(|c| c.id).collect();
-    for ctx in &contexts {
-        if let Ok(result) = cdp.evaluate_in_context(ctx.id, EXTRACT_JS).await {
+    if !working {
+        // ── IDLE: Try NOTIFY path (best quality for completed responses) ──
+        let known_ids: Vec<u64> = contexts.iter().map(|c| c.id).collect();
+        for ctx in &contexts {
+            if let Ok(result) = cdp.evaluate_in_context(ctx.id, EXTRACT_JS).await {
+                if let Some(raw) = parse_result(&result) {
+                    if raw.has_completed && raw.source.as_deref() == Some("notify") {
+                        let preview: String = raw.text_preview.as_deref()
+                            .unwrap_or("").chars().take(60).collect();
+                        info!("📋 [ctx={}, NOTIFY] {} items, preview: {}",
+                            ctx.id, raw.notify_count, preview);
+                        return Ok(build_status(raw));
+                    }
+                    if raw.source.as_deref() == Some("notify_rejected") {
+                        let reason = raw.text_preview.as_deref().unwrap_or("unknown");
+                        let text_start: String = raw.html.as_deref()
+                            .unwrap_or("").chars().take(100).collect();
+                        info!("⚠️  [ctx={}, NOTIFY_REJECTED] reason={}, text_start={}",
+                            ctx.id, reason, text_start);
+                    }
+                }
+            }
+        }
+
+        // Brute-force: try context IDs 1-10
+        for ctx_id in 1u64..=10 {
+            if known_ids.contains(&ctx_id) { continue; }
+            if let Ok(result) = cdp.evaluate_in_context(ctx_id, EXTRACT_JS).await {
+                if let Some(raw) = parse_result(&result) {
+                    if raw.has_completed && raw.source.as_deref() == Some("notify") {
+                        let preview: String = raw.text_preview.as_deref()
+                            .unwrap_or("").chars().take(60).collect();
+                        info!("📋 [ctx={}, NOTIFY/brute] {} items, preview: {}",
+                            ctx_id, raw.notify_count, preview);
+                        return Ok(build_status(raw));
+                    }
+                }
+            }
+        }
+
+        // Check default context
+        if let Ok(result) = cdp.evaluate(EXTRACT_JS).await {
             if let Some(raw) = parse_result(&result) {
-                if raw.has_completed && raw.source.as_deref() == Some("notify") {
+                if raw.has_completed {
+                    let source = raw.source.as_deref().unwrap_or("?");
                     let preview: String = raw.text_preview.as_deref()
                         .unwrap_or("").chars().take(60).collect();
-                    info!("📋 [ctx={}, NOTIFY] {} items, preview: {}",
-                        ctx.id, raw.notify_count, preview);
+                    info!("📋 [default, {}] {} items, preview: {}",
+                        source, raw.notify_count, preview);
                     return Ok(build_status(raw));
                 }
                 if raw.source.as_deref() == Some("notify_rejected") {
                     let reason = raw.text_preview.as_deref().unwrap_or("unknown");
                     let text_start: String = raw.html.as_deref()
                         .unwrap_or("").chars().take(100).collect();
-                    info!("⚠️  [ctx={}, NOTIFY_REJECTED] reason={}, text_start={}",
-                        ctx.id, reason, text_start);
+                    info!("⚠️  [default, NOTIFY_REJECTED] reason={}, text_start={}",
+                        reason, text_start);
                 }
             }
         }
+    } else {
+        debug!("📋 Working mode: skipping NOTIFY, using tailwind fallback");
     }
 
-    // Brute-force: try context IDs 1-10 (catches contexts created after CDP connection)
-    for ctx_id in 1u64..=10 {
-        if known_ids.contains(&ctx_id) { continue; }
-        if let Ok(result) = cdp.evaluate_in_context(ctx_id, EXTRACT_JS).await {
-            if let Some(raw) = parse_result(&result) {
-                if raw.has_completed && raw.source.as_deref() == Some("notify") {
-                    let preview: String = raw.text_preview.as_deref()
-                        .unwrap_or("").chars().take(60).collect();
-                    info!("📋 [ctx={}, NOTIFY/brute] {} items, preview: {}",
-                        ctx_id, raw.notify_count, preview);
-                    return Ok(build_status(raw));
-                }
-            }
-        }
-    }
-
-    // Check default context (might contain .notify-user-container after reconnect)
-    if let Ok(result) = cdp.evaluate(EXTRACT_JS).await {
-        if let Some(raw) = parse_result(&result) {
-            if raw.has_completed {
-                let source = raw.source.as_deref().unwrap_or("?");
-                let preview: String = raw.text_preview.as_deref()
-                    .unwrap_or("").chars().take(60).collect();
-                info!("📋 [default, {}] {} items, preview: {}",
-                    source, raw.notify_count, preview);
-                return Ok(build_status(raw));
-            }
-            // Debug: log if NOTIFY was rejected in default context too
-            if raw.source.as_deref() == Some("notify_rejected") {
-                let reason = raw.text_preview.as_deref().unwrap_or("unknown");
-                let text_start: String = raw.html.as_deref()
-                    .unwrap_or("").chars().take(100).collect();
-                info!("⚠️  [default, NOTIFY_REJECTED] reason={}, text_start={}",
-                    reason, text_start);
-            }
-        }
-    }
-
-    // Try fallback from any context
+    // ── FALLBACK: tailwind extraction (captures live Working content) ──
+    // Try from all contexts
     for ctx in &contexts {
         if let Ok(result) = cdp.evaluate_in_context(ctx.id, EXTRACT_JS).await {
             if let Some(raw) = parse_result(&result) {
                 if raw.has_completed {
                     let preview: String = raw.text_preview.as_deref()
                         .unwrap_or("").chars().take(60).collect();
-                    debug!("📋 [ctx={}, fallback] {} items, preview: {}",
-                        ctx.id, raw.notify_count, preview);
+                    info!("📋 [ctx={}, fallback] preview: {}", ctx.id, preview);
                     return Ok(build_status(raw));
                 }
+            }
+        }
+    }
+
+    // Default context fallback
+    if let Ok(result) = cdp.evaluate(EXTRACT_JS).await {
+        if let Some(raw) = parse_result(&result) {
+            if raw.has_completed {
+                let preview: String = raw.text_preview.as_deref()
+                    .unwrap_or("").chars().take(60).collect();
+                info!("📋 [default, fallback] preview: {}", preview);
+                return Ok(build_status(raw));
             }
         }
     }

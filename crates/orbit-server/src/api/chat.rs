@@ -15,7 +15,7 @@ pub async fn get_chat(
     let conn = state.cdp_connection.read().await;
     let cdp = conn.as_ref().ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
 
-    match engine::chat::extract_latest(cdp).await {
+    match engine::chat::extract_latest(cdp, false).await {
         Ok(status) => Ok(Json(serde_json::json!({
             "ok": true,
             "has_completed": status.has_completed,

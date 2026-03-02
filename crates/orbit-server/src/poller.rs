@@ -82,8 +82,8 @@ pub fn spawn_poller(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
                 last_content_hash = 0;
             }
 
-            // ── Always extract content and send if it's new ──
-            let chat_status = match chat::extract_latest(cdp).await {
+            let is_working = agent_state.phase == AgentPhase::Working;
+            let chat_status = match chat::extract_latest(cdp, is_working).await {
                 Ok(s) => s,
                 Err(e) => {
                     debug!("Chat error: {}", e);
