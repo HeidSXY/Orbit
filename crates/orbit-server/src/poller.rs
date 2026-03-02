@@ -107,6 +107,7 @@ pub fn spawn_poller(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
                             "text_preview": response.text_preview,
                             "text_length": response.text_length,
                             "notify_count": chat_status.notify_count,
+                            "source": response.source,
                         }),
                     );
                     last_content_hash = content_hash;

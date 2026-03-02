@@ -121,15 +121,20 @@
     }
 
     // ─── Display completed response ───
-    function showCompletedResponse(html, textPreview, notifyCount) {
+    function showCompletedResponse(html, textPreview, notifyCount, source) {
         els.emptyState.style.display = 'none';
+        // Clear previous content (replace, not append)
+        const existingCards = els.chatMessages.querySelectorAll('.response-card');
+        existingCards.forEach(c => c.remove());
 
         const card = document.createElement('div');
         card.className = 'response-card';
 
         const badge = document.createElement('div');
-        badge.className = 'response-badge';
-        badge.textContent = '✓ AI Response #' + notifyCount;
+        badge.className = 'response-badge' + (source === 'notify' ? '' : ' badge-fallback');
+        badge.textContent = source === 'notify'
+            ? '✓ AI Response'
+            : '📋 AI Response (text)';
         card.appendChild(badge);
 
         const content = document.createElement('div');
@@ -190,7 +195,8 @@
                 showCompletedResponse(
                     msg.data.html,
                     msg.data.text_preview,
-                    msg.data.notify_count
+                    msg.data.notify_count,
+                    msg.data.source || 'unknown'
                 );
                 break;
         }

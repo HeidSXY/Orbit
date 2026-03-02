@@ -393,7 +393,6 @@ body {
     background: var(--bg-glass);
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: var(--radius);
-    overflow: hidden;
 }
 
 .response-badge {
@@ -403,14 +402,37 @@ body {
     background: rgba(34, 197, 94, 0.15);
     color: var(--green);
     letter-spacing: 0.3px;
+    border-radius: var(--radius) var(--radius) 0 0;
+}
+
+.response-badge.badge-fallback {
+    background: rgba(168, 85, 247, 0.15);
+    color: #a78bfa;
 }
 
 .response-content {
     padding: 12px;
     font-size: 14px;
     line-height: 1.6;
-    overflow-x: auto;
+    overflow-x: hidden;
+    overflow-y: auto;
+    max-height: 60vh;
     word-break: break-word;
+    overflow-wrap: break-word;
+}
+
+.response-content ol,
+.response-content ul {
+    padding-left: 1.5em;
+    margin: 4px 0;
+}
+
+.response-content li {
+    margin: 2px 0;
+}
+
+.response-content p {
+    margin: 6px 0;
 }
 
 /* Override embedded Antigravity styles inside response-content */

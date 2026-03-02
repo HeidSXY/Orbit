@@ -1,11 +1,11 @@
-//! Chat extraction — v3 stable: multi-context + smart fallback.
+//! Chat extraction — v4: multi-context + smart fallback + source field.
 //!
 //! 1. Search all runtime contexts for .notify-user-container (AntiBridge pattern)
 //! 2. If found → use its outerHTML directly (best quality)
 //! 3. If not found → fall back to Tailwind container, intelligently parse:
-//!    - Filter out user messages, "Good"/"Bad" feedback
-//!    - Collapse "Thought for Xs" into a small badge
-//!    - Extract the actual AI response
+//!    - Filter out user messages, "Good"/"Bad" feedback, CSS garbage
+//!    - Strip "Thought for Xs" into a collapsed badge
+//!    - Extract clean AI response body
 
 use std::sync::Arc;
 
@@ -20,6 +20,8 @@ pub struct CompletedResponse {
     pub html: String,
     pub text_preview: String,
     pub text_length: usize,
+    /// "notify" or "tailwind"
+    pub source: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -36,12 +38,16 @@ const EXTRACT_JS: &str = r#"
     var containers = document.querySelectorAll('.notify-user-container');
     if (containers.length > 0) {
         var last = containers[containers.length - 1];
-        var text = (last.innerText || '').trim();
+        // Clean: remove SVGs, buttons (Good/Bad)
+        var clone = last.cloneNode(true);
+        clone.querySelectorAll('svg').forEach(function(s) { s.remove(); });
+        clone.querySelectorAll('button').forEach(function(b) { b.remove(); });
+        var text = (clone.innerText || '').trim();
         return JSON.stringify({
             has_completed: true,
             source: 'notify',
             notify_count: containers.length,
-            html: last.outerHTML,
+            html: clone.innerHTML,
             text_preview: text.substring(0, 500),
             text_length: text.length,
         });
@@ -65,68 +71,74 @@ const EXTRACT_JS: &str = r#"
         return JSON.stringify({ has_completed: false, notify_count: 0 });
     }
 
-    // Walk children and extract AI response parts only
+    // Walk children: find LAST substantial response (skip empty, CSS, user msg)
     var children = container.children;
-    var responseHtml = '';
+    var responseParts = [];
     var responseText = '';
-    var turnCount = 0;
 
     for (var ci = 0; ci < children.length; ci++) {
         var child = children[ci];
         var text = (child.innerText || '').trim();
-        if (text.length < 2) continue;
+        if (text.length < 3) continue;
 
         // Skip CSS garbage
         if (/^\s*\/\*/.test(text) || /^\s*@media/.test(text)) continue;
         if (text.indexOf('--color-') >= 0 && text.indexOf('{') >= 0) continue;
 
-        // Skip feedback buttons
+        // Skip pure feedback
         if (/^(Good|Bad|👍|👎)\s*$/i.test(text)) continue;
         if (text === 'Good\nBad' || text === 'Good Bad') continue;
 
-        turnCount++;
+        // Clone and clean child
+        var clone = child.cloneNode(true);
+        clone.querySelectorAll('svg').forEach(function(s) { s.remove(); });
+        clone.querySelectorAll('button').forEach(function(b) { b.remove(); });
 
-        // Parse child content:
-        // Check for "Thought for Xs" pattern → extract response after it
-        var thinkMatch = text.match(/^(Thought for[^\n]*)\n+([\s\S]*)/);
+        var cleanText = (clone.innerText || '').trim();
+        // Remove trailing Good/Bad from text
+        cleanText = cleanText.replace(/\n\s*(Good|Bad)\s*$/gm, '').trim();
+        cleanText = cleanText.replace(/\s+(Good|Bad)\s*$/gm, '').trim();
+
+        if (cleanText.length < 3) continue;
+
+        // Check for "Thought for Xs" thinking pattern
+        var thinkMatch = cleanText.match(/^(Thought for \d+\s*s)\s*\n*([\s\S]*)/);
         if (thinkMatch) {
-            var thinkLabel = thinkMatch[1];
-            var bodyText = thinkMatch[2].trim();
-
-            // Remove trailing "Good" / "Bad" buttons text
-            bodyText = bodyText.replace(/\n\s*(Good|Bad)\s*$/gm, '').trim();
-            bodyText = bodyText.replace(/\s+(Good|Bad)\s*$/gm, '').trim();
-
-            if (bodyText.length > 0) {
-                // Build HTML: thinking badge + response body
-                var bodyHtml = child.innerHTML || '';
-                // Try to get HTML after the thinking text
-                responseHtml += '<details class="thinking"><summary>' +
-                    thinkLabel.replace(/</g, '&lt;') + '</summary></details>';
-                responseHtml += '<div class="ai-body">' + bodyHtml + '</div>';
-                responseText += bodyText;
+            var label = thinkMatch[1];
+            var body = thinkMatch[2].trim();
+            if (body.length > 0) {
+                // Just emit the body without thought text
+                responseParts.push('<details class="thinking"><summary>💭 ' +
+                    label + '</summary></details>');
+                // Wrap body in simple paragraphs (no raw child.innerHTML to avoid duplication)
+                var paras = body.split(/\n\n+/);
+                for (var pi = 0; pi < paras.length; pi++) {
+                    var p = paras[pi].trim();
+                    if (p.length > 0) {
+                        responseParts.push('<p>' + p.replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                            .replace(/\n/g, '<br>') + '</p>');
+                    }
+                }
+                responseText += body;
             }
             continue;
         }
 
-        // If no thinking pattern, take as-is
-        var html = child.innerHTML || '';
-        responseHtml += '<div class="ai-body">' + html + '</div>';
-        responseText += text + '\n';
+        // Regular content — use cleaned HTML
+        responseParts.push(clone.innerHTML);
+        responseText += cleanText + '\n';
     }
 
-    // Clean up response text
-    responseText = responseText.replace(/\n\s*(Good|Bad)\s*$/gm, '').trim();
-
-    if (responseText.length < 2) {
+    responseText = responseText.trim();
+    if (responseText.length < 3) {
         return JSON.stringify({ has_completed: false, notify_count: 0 });
     }
 
     return JSON.stringify({
         has_completed: true,
         source: 'tailwind',
-        notify_count: turnCount,
-        html: responseHtml,
+        notify_count: responseParts.length,
+        html: responseParts.join(''),
         text_preview: responseText.substring(0, 500),
         text_length: responseText.length,
     });
@@ -152,12 +164,11 @@ fn parse_result(val: &serde_json::Value) -> Option<RawResult> {
 pub async fn extract_latest(cdp: &Arc<CdpConnection>) -> Result<ChatStatus> {
     let contexts = cdp.get_runtime_context_ids().await;
 
-    // Try each runtime context — one might be the extension webview
+    // Try each runtime context — one might have .notify-user-container
     for ctx in &contexts {
         if let Ok(result) = cdp.evaluate_in_context(ctx.id, EXTRACT_JS).await {
             if let Some(raw) = parse_result(&result) {
                 if raw.has_completed && raw.source.as_deref() == Some("notify") {
-                    // Found .notify-user-container — best quality!
                     let preview: String = raw.text_preview.as_deref()
                         .unwrap_or("").chars().take(60).collect();
                     info!("📋 [ctx={}, NOTIFY] {} items, preview: {}",
@@ -168,7 +179,7 @@ pub async fn extract_latest(cdp: &Arc<CdpConnection>) -> Result<ChatStatus> {
         }
     }
 
-    // Also check default context for .notify-user-container
+    // Check default context
     if let Ok(result) = cdp.evaluate(EXTRACT_JS).await {
         if let Some(raw) = parse_result(&result) {
             if raw.has_completed {
@@ -212,6 +223,7 @@ fn build_status(raw: RawResult) -> ChatStatus {
             html: raw.html.unwrap_or_default(),
             text_preview: raw.text_preview.unwrap_or_default(),
             text_length: raw.text_length.unwrap_or(0),
+            source: raw.source.unwrap_or_else(|| "unknown".to_string()),
         }),
         notify_count: raw.notify_count,
     }
