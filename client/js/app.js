@@ -121,14 +121,29 @@
     }
 
     // ─── Display completed response ───
-    function showCompletedResponse(html, textPreview, notifyCount, source) {
+    function showCompletedResponse(html, textPreview, notifyCount, source, phase) {
         els.emptyState.style.display = 'none';
 
-        // Remove the "live" card if present (it will be replaced by the saved version)
-        const liveCard = els.chatMessages.querySelector('.response-card.live');
-        if (liveCard) liveCard.remove();
+        const isWorking = phase === 'Working';
 
-        appendTurnCard(html, source, null);
+        // During Working: update the existing "live" card in-place
+        let liveCard = els.chatMessages.querySelector('.response-card.live');
+
+        if (isWorking) {
+            if (liveCard) {
+                // Update content of existing live card
+                const content = liveCard.querySelector('.response-content');
+                if (content) content.innerHTML = html;
+            } else {
+                // Create the live card
+                liveCard = appendTurnCard(html, source, null);
+                liveCard.classList.add('live');
+            }
+        } else {
+            // Idle (final response): replace live card with permanent one
+            if (liveCard) liveCard.remove();
+            appendTurnCard(html, source, null);
+        }
 
         // Auto-scroll
         els.chatMessages.scrollTop = els.chatMessages.scrollHeight;
@@ -313,7 +328,8 @@
                     msg.data.html,
                     msg.data.text_preview,
                     msg.data.notify_count,
-                    msg.data.source || 'unknown'
+                    msg.data.source || 'unknown',
+                    msg.data.phase || 'Idle'
                 );
                 break;
         }
