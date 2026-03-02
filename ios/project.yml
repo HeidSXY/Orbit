@@ -1,0 +1,21 @@
+name: OrbitGravity
+options:
+  bundleIdPrefix: com.antigravity
+  minimumXcodeGenVersion: "2.38"
+  deploymentTarget:
+    iOS: "17.0"
+settings:
+  DEVELOPMENT_TEAM: ""
+  SWIFT_VERSION: "6.0"
+  INFOPLIST_FILE: OrbitGravity/Info.plist
+targets:
+  OrbitGravity:
+    type: application
+    platform: iOS
+    sources:
+      - OrbitGravity
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.antigravity.orbit
+      INFOPLIST_FILE: OrbitGravity/Info.plist
+      SWIFT_STRICT_CONCURRENCY: minimal
+      PRODUCT_NAME: OrbitGravity

@@ -1,0 +1,377 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0732C6CC62316727244E29E8 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C61749298F1C861AE38D6F7 /* ChatView.swift */; };
+		0A6562D90D0E192B56D509C4 /* ConnectView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D2D333E5FADCBAA7272F204 /* ConnectView.swift */; };
+		19ED76C5003B69FDD3FB6D1B /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84CBD8F3F3A588EC2BA4B915 /* SettingsView.swift */; };
+		3050FF90AE15810C7DAF6550 /* OrbitWebSocket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27EB38221B0BE0350EAEAE1F /* OrbitWebSocket.swift */; };
+		3E6D1E8FF993D3655E2E0F97 /* AgentPhase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AD7034C622C06D016AAD878 /* AgentPhase.swift */; };
+		476822E1D3A42AD94A61B3FA /* OrbitAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32BA6BC53D42610E9FCBBE37 /* OrbitAPI.swift */; };
+		4CF343D17F34C53918976DCF /* OrbitTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9244684AF8B0D097395E23EC /* OrbitTheme.swift */; };
+		5DC1AE2F42F7D461503396B8 /* ChatMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBC5C989DE32E6656960F3F5 /* ChatMessage.swift */; };
+		7F02D89E8346A101675AFDDC /* ResponseCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1725084666B871E7ACFB7E0 /* ResponseCardView.swift */; };
+		B126F152CCEA9C0239088592 /* OrbitGravityApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DFC420EC198D149CED1377C /* OrbitGravityApp.swift */; };
+		BBA57D3ECDB2F5632657D71C /* PhaseBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 024FDB2DCF1F6EC4C5F42C1E /* PhaseBarView.swift */; };
+		D00DE4869D23FA044F8F83C7 /* ArtifactModalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B552FBF7FDF7A077345F94EA /* ArtifactModalView.swift */; };
+		DDB6681A3A2713FF4ABE0FA2 /* ScanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEC93DF437FBA5214153F276 /* ScanView.swift */; };
+		F2DD159F25523A7FAE0F3E6D /* OrbitServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD1A05A9799C3ACD91243923 /* OrbitServer.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		024FDB2DCF1F6EC4C5F42C1E /* PhaseBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhaseBarView.swift; sourceTree = "<group>"; };
+		27EB38221B0BE0350EAEAE1F /* OrbitWebSocket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitWebSocket.swift; sourceTree = "<group>"; };
+		32BA6BC53D42610E9FCBBE37 /* OrbitAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitAPI.swift; sourceTree = "<group>"; };
+		3DFC420EC198D149CED1377C /* OrbitGravityApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitGravityApp.swift; sourceTree = "<group>"; };
+		5AD7034C622C06D016AAD878 /* AgentPhase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentPhase.swift; sourceTree = "<group>"; };
+		5C61749298F1C861AE38D6F7 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
+		843A5C4A609F8FBCC2D2C60C /* OrbitGravity.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = OrbitGravity.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		84CBD8F3F3A588EC2BA4B915 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		9244684AF8B0D097395E23EC /* OrbitTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitTheme.swift; sourceTree = "<group>"; };
+		9D2D333E5FADCBAA7272F204 /* ConnectView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectView.swift; sourceTree = "<group>"; };
+		AEC93DF437FBA5214153F276 /* ScanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanView.swift; sourceTree = "<group>"; };
+		B552FBF7FDF7A077345F94EA /* ArtifactModalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtifactModalView.swift; sourceTree = "<group>"; };
+		D1725084666B871E7ACFB7E0 /* ResponseCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResponseCardView.swift; sourceTree = "<group>"; };
+		DBC5C989DE32E6656960F3F5 /* ChatMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMessage.swift; sourceTree = "<group>"; };
+		F97CEC1686C24147227334D3 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		FD1A05A9799C3ACD91243923 /* OrbitServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitServer.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		0482D607019971EC6F9B3271 = {
+			isa = PBXGroup;
+			children = (
+				EA05CBD684E591E4E690FF23 /* OrbitGravity */,
+				8CD5A8D30FBFEF810DDD00EC /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		0EBA2C1C5832FB384F8F0372 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				B552FBF7FDF7A077345F94EA /* ArtifactModalView.swift */,
+				5C61749298F1C861AE38D6F7 /* ChatView.swift */,
+				9D2D333E5FADCBAA7272F204 /* ConnectView.swift */,
+				024FDB2DCF1F6EC4C5F42C1E /* PhaseBarView.swift */,
+				D1725084666B871E7ACFB7E0 /* ResponseCardView.swift */,
+				AEC93DF437FBA5214153F276 /* ScanView.swift */,
+				84CBD8F3F3A588EC2BA4B915 /* SettingsView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		0F6558E08DB68EB31C60729F /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				32BA6BC53D42610E9FCBBE37 /* OrbitAPI.swift */,
+				27EB38221B0BE0350EAEAE1F /* OrbitWebSocket.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		8CD5A8D30FBFEF810DDD00EC /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				843A5C4A609F8FBCC2D2C60C /* OrbitGravity.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		B481A66AAC8B8CB22F7BBFA6 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				5AD7034C622C06D016AAD878 /* AgentPhase.swift */,
+				DBC5C989DE32E6656960F3F5 /* ChatMessage.swift */,
+				FD1A05A9799C3ACD91243923 /* OrbitServer.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		CFD1CD3660764928051FDC58 /* Theme */ = {
+			isa = PBXGroup;
+			children = (
+				9244684AF8B0D097395E23EC /* OrbitTheme.swift */,
+			);
+			path = Theme;
+			sourceTree = "<group>";
+		};
+		EA05CBD684E591E4E690FF23 /* OrbitGravity */ = {
+			isa = PBXGroup;
+			children = (
+				F97CEC1686C24147227334D3 /* Info.plist */,
+				3DFC420EC198D149CED1377C /* OrbitGravityApp.swift */,
+				B481A66AAC8B8CB22F7BBFA6 /* Models */,
+				0F6558E08DB68EB31C60729F /* Services */,
+				CFD1CD3660764928051FDC58 /* Theme */,
+				0EBA2C1C5832FB384F8F0372 /* Views */,
+			);
+			path = OrbitGravity;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		985B3E7379AD35F27C1A70C9 /* OrbitGravity */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C32423FADCFBDE435A500133 /* Build configuration list for PBXNativeTarget "OrbitGravity" */;
+			buildPhases = (
+				2F0DF5AA895FDBDC9276F939 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = OrbitGravity;
+			packageProductDependencies = (
+			);
+			productName = OrbitGravity;
+			productReference = 843A5C4A609F8FBCC2D2C60C /* OrbitGravity.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		7B2838C2A13F8F3203668CFF /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					985B3E7379AD35F27C1A70C9 = {
+						DevelopmentTeam = "";
+					};
+				};
+			};
+			buildConfigurationList = D38F86F644391EADA0AF7119 /* Build configuration list for PBXProject "OrbitGravity" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 0482D607019971EC6F9B3271;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				985B3E7379AD35F27C1A70C9 /* OrbitGravity */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		2F0DF5AA895FDBDC9276F939 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3E6D1E8FF993D3655E2E0F97 /* AgentPhase.swift in Sources */,
+				D00DE4869D23FA044F8F83C7 /* ArtifactModalView.swift in Sources */,
+				5DC1AE2F42F7D461503396B8 /* ChatMessage.swift in Sources */,
+				0732C6CC62316727244E29E8 /* ChatView.swift in Sources */,
+				0A6562D90D0E192B56D509C4 /* ConnectView.swift in Sources */,
+				476822E1D3A42AD94A61B3FA /* OrbitAPI.swift in Sources */,
+				B126F152CCEA9C0239088592 /* OrbitGravityApp.swift in Sources */,
+				F2DD159F25523A7FAE0F3E6D /* OrbitServer.swift in Sources */,
+				4CF343D17F34C53918976DCF /* OrbitTheme.swift in Sources */,
+				3050FF90AE15810C7DAF6550 /* OrbitWebSocket.swift in Sources */,
+				BBA57D3ECDB2F5632657D71C /* PhaseBarView.swift in Sources */,
+				7F02D89E8346A101675AFDDC /* ResponseCardView.swift in Sources */,
+				DDB6681A3A2713FF4ABE0FA2 /* ScanView.swift in Sources */,
+				19ED76C5003B69FDD3FB6D1B /* SettingsView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		813AADA58D45CA7B5F263DD7 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = OrbitGravity/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.antigravity.orbit;
+				PRODUCT_NAME = OrbitGravity;
+				SDKROOT = iphoneos;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		867707E3E0FD1FA0F1FFC9CC /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				INFOPLIST_FILE = OrbitGravity/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		8ACECCF2D43D1BF34DCF98BA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = OrbitGravity/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.antigravity.orbit;
+				PRODUCT_NAME = OrbitGravity;
+				SDKROOT = iphoneos;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		8F65FA3ADFF72625B9663EC5 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = "";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				INFOPLIST_FILE = OrbitGravity/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		C32423FADCFBDE435A500133 /* Build configuration list for PBXNativeTarget "OrbitGravity" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8ACECCF2D43D1BF34DCF98BA /* Debug */,
+				813AADA58D45CA7B5F263DD7 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D38F86F644391EADA0AF7119 /* Build configuration list for PBXProject "OrbitGravity" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				867707E3E0FD1FA0F1FFC9CC /* Debug */,
+				8F65FA3ADFF72625B9663EC5 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 7B2838C2A13F8F3203668CFF /* Project object */;
+}
