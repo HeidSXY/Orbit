@@ -40,10 +40,17 @@ struct ResponseCardView: View {
             .foregroundStyle(turn.isNotify ? Color.success : Color.accentLavender)
 
             // HTML Content via WKWebView
-            HTMLWebView(html: turn.html, dynamicHeight: $webviewHeight, onAction: { action, title in
-                handleAction(action, title: title)
-            })
-            .frame(height: min(webviewHeight, 600))
+            // Allow internal scrolling for tall content (>500pt)
+            let maxCardHeight: CGFloat = 500
+            HTMLWebView(
+                html: turn.html,
+                dynamicHeight: $webviewHeight,
+                allowScroll: webviewHeight > maxCardHeight,
+                onAction: { action, title in
+                    handleAction(action, title: title)
+                }
+            )
+            .frame(height: min(webviewHeight, maxCardHeight))
         }
         .glassBackground()
     }
@@ -75,6 +82,7 @@ struct ResponseCardView: View {
 struct HTMLWebView: UIViewRepresentable {
     let html: String
     @Binding var dynamicHeight: CGFloat
+    var allowScroll: Bool = false
     var onAction: ((String, String) -> Void)?
 
     func makeCoordinator() -> Coordinator {
@@ -92,13 +100,18 @@ struct HTMLWebView: UIViewRepresentable {
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.scrollView.backgroundColor = .clear
-        webView.scrollView.isScrollEnabled = false
+        webView.scrollView.isScrollEnabled = false // controlled dynamically
+        webView.scrollView.bounces = false
+        webView.scrollView.showsVerticalScrollIndicator = true
         webView.navigationDelegate = context.coordinator
         context.coordinator.webView = webView
         return webView
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {
+        // Enable/disable internal scrolling based on content height
+        webView.scrollView.isScrollEnabled = allowScroll
+
         // P0-2 fix: only reload if HTML actually changed
         guard context.coordinator.lastHTML != html else { return }
         context.coordinator.lastHTML = html
