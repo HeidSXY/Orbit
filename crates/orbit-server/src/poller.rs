@@ -120,8 +120,8 @@ pub fn spawn_poller(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
                     // Store for new WS clients
                     *state.last_response.write().await = Some(payload);
 
-                    // Persist turn when AI just finished (Working→Idle)
-                    if just_finished {
+                    // Persist turn when AI just finished (Working→Idle) with real content
+                    if just_finished && response.text_length > 0 {
                         let session_id = state.current_session_id.read().await.clone();
                         if let Some(ref sid) = session_id {
                             if let Err(e) = state.store.insert_turn(
@@ -132,6 +132,7 @@ pub fn spawn_poller(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
                             ) {
                                 tracing::error!("Store error: {}", e);
                             } else {
+                                info!("💾 Turn saved for session {}", sid);
                                 // Clear last_response — history is now the source of truth
                                 *state.last_response.write().await = None;
                             }
