@@ -36,15 +36,22 @@ const EXTRACT_JS: &str = r#"
         var clone = last.cloneNode(true);
         clone.querySelectorAll('svg').forEach(function(s) { s.remove(); });
         clone.querySelectorAll('button').forEach(function(b) { b.remove(); });
+        // Remove <style> tags too
+        clone.querySelectorAll('style').forEach(function(s) { s.remove(); });
         var text = (clone.innerText || '').trim();
-        return JSON.stringify({
-            has_completed: true,
-            source: 'notify',
-            notify_count: containers.length,
-            html: clone.innerHTML,
-            text_preview: text.substring(0, 500),
-            text_length: text.length,
-        });
+
+        // Validate: skip if text is CSS garbage
+        var isCss = /^\s*(@keyframes|@media|\/\*|\.[\w-]+\s*\{|--[\w-]+:)/m.test(text);
+        if (!isCss && text.length > 2) {
+            return JSON.stringify({
+                has_completed: true,
+                source: 'notify',
+                notify_count: containers.length,
+                html: clone.innerHTML,
+                text_preview: text.substring(0, 500),
+                text_length: text.length,
+            });
+        }
     }
 
     // ═══ FALLBACK: Tailwind container — LAST TURN ONLY ═══
