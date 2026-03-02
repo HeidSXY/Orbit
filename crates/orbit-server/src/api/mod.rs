@@ -16,10 +16,10 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/connect", axum::routing::post(connect::connect_to_window))
         .route("/disconnect", axum::routing::post(connect::disconnect))
         .route("/state", axum::routing::get(connect::get_state))
-        // Chat
+        // Chat (Plan B: minimal)
         .route("/chat", axum::routing::get(chat::get_chat))
         .route("/chat", axum::routing::post(chat::send_chat))
-        .route("/debug/chat", axum::routing::get(chat::debug_chat))
+        .route("/status", axum::routing::get(chat::get_status))
         // Actions
         .route("/accept", axum::routing::post(actions::accept))
         .route("/reject", axum::routing::post(actions::reject))

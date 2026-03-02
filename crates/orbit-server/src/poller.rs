@@ -1,8 +1,9 @@
-//! Background polling task — periodically extracts chat and state from Antigravity
-//! and broadcasts snapshots to WebSocket clients.
+//! Background poller — Plan B: state-driven, grab content only when done.
 //!
-//! Simple strategy: compare snapshot hash, send full snapshot when changed.
-//! No diff, no history accumulation. Frontend clears and re-renders.
+//! Strategy:
+//! 1. Poll agent state every 1.5s (idle/working/needs_action)
+//! 2. When state transitions to idle (meaning AI just finished), grab the latest response
+//! 3. Broadcast state changes and completed responses to WebSocket clients
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,116 +11,100 @@ use std::time::Duration;
 use tracing::{debug, info};
 
 use orbit_core::engine::{chat, state};
+use orbit_core::engine::state::AgentPhase;
 
 use crate::state::AppState;
 
 /// Start the background polling loop.
 pub fn spawn_poller(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        info!("🔄 Background poller started");
+        info!("🔄 Poller started (Plan B: state-driven)");
 
-        let mut last_chat_hash: u64 = 0;
-        let mut last_state: Option<state::AntigravityState> = None;
-        let mut poll_interval = Duration::from_millis(1500);
-        let mut last_client_count: u64 = 0;
+        let mut last_phase = AgentPhase::Idle;
+        let mut last_notify_count: usize = 0;
 
         loop {
-            tokio::time::sleep(poll_interval).await;
+            tokio::time::sleep(Duration::from_millis(1500)).await;
 
-            // Check if we have a CDP connection
+            // Need CDP connection
             let conn = state.cdp_connection.read().await;
             let cdp = match conn.as_ref() {
                 Some(cdp) if cdp.is_connected() => cdp,
-                _ => {
-                    poll_interval = Duration::from_secs(3);
+                _ => continue,
+            };
+
+            // Need at least one client
+            if state.ws_clients.client_count().await == 0 {
+                continue;
+            }
+
+            // ── Extract state ──
+            let agent_state = match state::extract_state(cdp).await {
+                Ok(s) => s,
+                Err(e) => {
+                    debug!("State error: {}", e);
                     continue;
                 }
             };
 
-            // No clients = no need to poll
-            let current_clients = state.ws_clients.client_count().await;
-            if current_clients == 0 {
-                poll_interval = Duration::from_secs(3);
-                last_client_count = 0;
-                continue;
+            let phase_changed = agent_state.phase != last_phase;
+
+            // Always broadcast state changes
+            if phase_changed {
+                info!(
+                    "🔄 Phase: {:?} → {:?}",
+                    last_phase, agent_state.phase
+                );
+                state.ws_clients.broadcast(
+                    "state_update",
+                    serde_json::json!({
+                        "phase": agent_state.phase,
+                        "model": agent_state.model,
+                        "status_text": agent_state.status_text,
+                    }),
+                );
             }
 
-            let new_client_joined = current_clients > last_client_count;
-            last_client_count = current_clients;
+            // ── Grab content when AI finishes (working/needs_action → idle) ──
+            // OR when a new notify container appears
+            let should_grab = match (last_phase, agent_state.phase) {
+                (AgentPhase::Working, AgentPhase::Idle) => true,
+                (AgentPhase::NeedsAction, AgentPhase::Idle) => true,
+                _ => false,
+            };
 
-            // ── Chat extraction ──
-            match chat::extract_chat(cdp).await {
-                Ok(snapshot) => {
-                    let has_streaming = snapshot.turns.iter().any(|t| t.streaming);
-
-                    // Send full snapshot if:
-                    // 1. Content changed (hash differs)
-                    // 2. New client joined (needs current state)
-                    let hash_changed = snapshot.content_hash != last_chat_hash;
-                    let should_send = (hash_changed || new_client_joined) && !snapshot.turns.is_empty();
-
-                    if should_send {
-                        if new_client_joined {
-                            info!("📨 New client → sending snapshot ({} turns)", snapshot.turns.len());
-                        } else {
-                            debug!("📨 Chat changed → sending snapshot ({} turns)", snapshot.turns.len());
-                        }
-
-                        state.ws_clients.broadcast(
-                            "chat_snapshot",
-                            serde_json::json!({
-                                "turns": snapshot.turns,
-                            }),
-                        );
-
-                        last_chat_hash = snapshot.content_hash;
-                    }
-
-                    // Adjust polling rate
-                    poll_interval = if has_streaming {
-                        Duration::from_millis(800)
-                    } else {
-                        Duration::from_millis(1500)
-                    };
-                }
+            // Also check for new notify containers even without phase change
+            let chat_status = match chat::extract_latest(cdp).await {
+                Ok(s) => s,
                 Err(e) => {
-                    debug!("Chat extraction error: {}", e);
-                    poll_interval = Duration::from_secs(2);
+                    debug!("Chat error: {}", e);
+                    last_phase = agent_state.phase;
+                    continue;
                 }
+            };
+
+            let new_content = chat_status.notify_count > last_notify_count;
+
+            if should_grab || new_content {
+                if let Some(ref response) = chat_status.latest_response {
+                    info!(
+                        "📨 Sending completed response ({} chars, {} containers)",
+                        response.text_length, chat_status.notify_count
+                    );
+                    state.ws_clients.broadcast(
+                        "completed_response",
+                        serde_json::json!({
+                            "html": response.html,
+                            "text_preview": response.text_preview,
+                            "text_length": response.text_length,
+                            "notify_count": chat_status.notify_count,
+                        }),
+                    );
+                }
+                last_notify_count = chat_status.notify_count;
             }
 
-            // ── State extraction (every 3rd cycle) ──
-            static STATE_COUNTER: std::sync::atomic::AtomicU32 =
-                std::sync::atomic::AtomicU32::new(0);
-            let count = STATE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-
-            if count % 3 == 0 {
-                match state::extract_state(cdp).await {
-                    Ok(new_state) => {
-                        let changed = last_state
-                            .as_ref()
-                            .map(|old| old != &new_state)
-                            .unwrap_or(true);
-
-                        if changed {
-                            state.ws_clients.broadcast(
-                                "state_update",
-                                serde_json::json!({
-                                    "model": new_state.model,
-                                    "mode": new_state.mode,
-                                    "status": new_state.status,
-                                    "streaming": new_state.streaming,
-                                    "pending_actions": new_state.pending_actions,
-                                }),
-                            );
-                            last_state = Some(new_state);
-                        }
-                    }
-                    Err(e) => {
-                        debug!("State extraction error: {}", e);
-                    }
-                }
-            }
+            last_phase = agent_state.phase;
         }
     })
 }

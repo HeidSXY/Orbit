@@ -1,4 +1,8 @@
-//! State extraction — reads model name, mode, and agent status from Antigravity DOM
+//! State extraction — Plan B: detect 3 states only.
+//!
+//! idle     = no Stop button, no Accept button
+//! working  = Stop button visible
+//! needs_action = Accept button visible
 
 use std::sync::Arc;
 
@@ -8,80 +12,102 @@ use tracing::debug;
 use crate::cdp::CdpConnection;
 use crate::Result;
 
-/// Current Antigravity state extracted from DOM
-#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
-pub struct AntigravityState {
-    /// Current model name (e.g., "Gemini 3.1 Pro")
+/// Simplified agent phase
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentPhase {
+    Idle,
+    Working,
+    NeedsAction,
+}
+
+impl Default for AgentPhase {
+    fn default() -> Self {
+        Self::Idle
+    }
+}
+
+/// Minimal Antigravity state
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AgentState {
+    /// Current phase: idle / working / needs_action
+    pub phase: AgentPhase,
+    /// Model name if detectable
     pub model: String,
-    /// Conversation mode (e.g., "Planning", "Fast")
-    pub mode: String,
-    /// Agent status (e.g., "Idle", "Thinking", "Coding")
-    pub status: String,
-    /// Whether the AI is currently streaming output
-    pub streaming: bool,
-    /// Number of pending accept/reject actions
-    pub pending_actions: usize,
+    /// Brief status text (e.g. "Thinking for 3s")
+    pub status_text: String,
+}
+
+impl Default for AgentState {
+    fn default() -> Self {
+        Self {
+            phase: AgentPhase::Idle,
+            model: String::new(),
+            status_text: String::new(),
+        }
+    }
 }
 
 const EXTRACT_STATE_JS: &str = r#"
 (function() {
-    let model = '', mode = '', status = 'Idle', streaming = false, pendingActions = 0;
+    var phase = 'idle';
+    var model = '';
+    var statusText = '';
 
-    // Model name: look in chat panel dropdowns or status elements
-    const modelEls = document.querySelectorAll('[class*="chat"] [class*="model"], [class*="chat"] button');
-    for (const el of modelEls) {
-        const text = (el.textContent || '').trim();
-        if (/^(Claude|Gemini|GPT|Llama|DeepSeek|Mistral)/i.test(text) && text.length < 80) {
-            model = text;
+    // 1. Check for Stop/Cancel button → working
+    var stopSelectors = [
+        '[aria-label*="Stop" i]',
+        '[aria-label*="Cancel" i]',
+        '[data-tooltip-id*="cancel"]'
+    ];
+    for (var si = 0; si < stopSelectors.length; si++) {
+        try {
+            var btn = document.querySelector(stopSelectors[si]);
+            if (btn) {
+                var r = btn.getBoundingClientRect();
+                if (r.width > 0 && r.height > 0) {
+                    phase = 'working';
+                    statusText = 'AI is working...';
+                    break;
+                }
+            }
+        } catch(e) {}
+    }
+
+    // 2. Check for Accept buttons → needs_action (overrides working)
+    var allBtns = document.querySelectorAll('button');
+    for (var bi = 0; bi < allBtns.length; bi++) {
+        var txt = (allBtns[bi].textContent || '').trim().toLowerCase();
+        if (txt === 'accept' || txt === 'accept all' || txt.indexOf('accept') === 0) {
+            var br = allBtns[bi].getBoundingClientRect();
+            if (br.width > 0 && br.height > 0) {
+                phase = 'needs_action';
+                statusText = 'Action required';
+                break;
+            }
+        }
+    }
+
+    // 3. Try to detect model name
+    var modelBtns = document.querySelectorAll('button');
+    for (var mi = 0; mi < modelBtns.length; mi++) {
+        var mt = (modelBtns[mi].textContent || '').trim();
+        if (/^(Claude|Gemini|GPT|Llama|DeepSeek)/i.test(mt) && mt.length < 60) {
+            model = mt;
             break;
         }
     }
 
-    // Mode: Planning vs Fast
-    const modeEls = document.querySelectorAll('[class*="chat"] button, [class*="mode"]');
-    for (const el of modeEls) {
-        const text = (el.textContent || '').trim();
-        if (/^(Planning|Fast)$/i.test(text)) {
-            mode = text;
-            break;
-        }
-    }
-
-    // Status: check for streaming/thinking indicators
-    const stopBtn = document.querySelector('[data-tooltip-id*="cancel"], .bg-red-500, button[aria-label*="Stop" i]');
-    if (stopBtn) {
-        streaming = true;
-        status = 'Thinking';
-    }
-
-    // Check for "Thinking for Xs" text
-    const thinkingEl = document.querySelector('[class*="thinking"], [class*="Thinking"]');
-    if (thinkingEl) {
-        const text = thinkingEl.textContent || '';
-        if (/thinking/i.test(text)) {
-            status = text.trim();
-            streaming = true;
-        }
-    }
-
-    // Pending actions
-    const acceptBtns = document.querySelectorAll('button');
-    for (const btn of acceptBtns) {
-        const text = (btn.textContent || '').toLowerCase();
-        if (text.includes('accept')) pendingActions++;
-    }
-
-    return JSON.stringify({ model, mode, status, streaming, pending_actions: pendingActions });
+    return JSON.stringify({ phase: phase, model: model, status_text: statusText });
 })()
 "#;
 
-/// Extract current Antigravity state from DOM
-pub async fn extract_state(cdp: &Arc<CdpConnection>) -> Result<AntigravityState> {
+/// Extract the current agent state from Antigravity DOM
+pub async fn extract_state(cdp: &Arc<CdpConnection>) -> Result<AgentState> {
     let result = cdp.evaluate(EXTRACT_STATE_JS).await?;
     let json_str = result.as_str().unwrap_or("{}");
-    let state: AntigravityState =
-        serde_json::from_str(json_str).unwrap_or_default();
+    let state: AgentState = serde_json::from_str(json_str).unwrap_or_default();
 
-    debug!("📊 State: model={}, mode={}, status={}", state.model, state.mode, state.status);
+    debug!("📊 State: phase={:?}, model={}", state.phase, state.model);
     Ok(state)
 }

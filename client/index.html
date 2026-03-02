@@ -92,18 +92,11 @@
             </div>
         </div>
 
-        <!-- State bar -->
-        <div class="state-bar" id="state-bar">
-            <div class="state-chip" id="chip-model">
-                <span class="label">MDL:</span> <span id="model-name">—</span>
-            </div>
-            <div class="state-chip" id="chip-mode">
-                <span id="mode-name">—</span>
-            </div>
-            <div class="state-chip active" id="chip-status">
-                <span class="chip-dot"></span>
-                <span id="status-name">Idle</span>
-            </div>
+        <!-- Phase indicator -->
+        <div class="phase-bar" id="phase-bar">
+            <span class="phase-dot" id="phase-dot"></span>
+            <span class="phase-text" id="phase-text">Idle</span>
+            <span class="phase-model" id="phase-model"></span>
         </div>
 
         <!-- Reconnect banner -->
@@ -111,25 +104,26 @@
             Connection lost · Reconnecting...
         </div>
 
-        <!-- Chat area -->
+        <!-- Response area -->
         <div class="chat-area">
             <div class="chat-messages" id="chat-messages">
                 <div class="empty-state" id="empty-state">
                     <div class="icon">🪐</div>
-                    <div>Connected to Antigravity.<br>Messages will appear here.</div>
+                    <div>Connected to Antigravity.<br>AI responses will appear here when completed.</div>
                 </div>
             </div>
-            <div class="new-msg-pill" id="new-msg-pill">↓ New messages</div>
         </div>
 
         <!-- Action bar -->
         <div class="action-bar">
+            <div class="action-buttons" id="action-buttons">
+                <button class="btn btn-accept" id="btn-accept">✓ Accept</button>
+                <button class="btn btn-reject" id="btn-reject">✕ Reject</button>
+                <button class="btn btn-stop" id="btn-stop">■ Stop</button>
+            </div>
             <div class="input-row">
                 <textarea id="chat-input" rows="1" placeholder="Send a message..." autocomplete="off"></textarea>
                 <button class="btn btn-send" id="btn-send" disabled aria-label="Send">↑</button>
-            </div>
-            <div class="action-row" id="action-row">
-                <button class="btn btn-stop hidden" id="btn-stop">■ STOP</button>
             </div>
         </div>
     </div>
