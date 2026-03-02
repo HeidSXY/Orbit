@@ -19,28 +19,48 @@ pub async fn send_message(cdp: &Arc<CdpConnection>, text: &str) -> Result<()> {
     // Step 1: Focus the chat input via JS
     let focus_js = r#"
     (function() {
-        // Find chat textarea — skip terminal
-        const candidates = document.querySelectorAll('textarea, [contenteditable="true"], [role="textbox"]');
-        for (const el of candidates) {
+        // Strategy 1: Claw's chat input — contenteditable div with cursor-text class
+        const chatDivs = document.querySelectorAll('[contenteditable="true"]');
+        for (const el of chatDivs) {
             if (el.closest('.xterm, [class*="terminal"]')) continue;
+            // Skip code editor elements
+            if (el.classList.contains('native-edit-context')) continue;
+            if (el.closest('.overflow-guard')) continue;
+            // Chat input typically has cursor-text in its class
+            if (el.className.includes('cursor-text') || el.className.includes('max-h-')) {
+                el.focus();
+                el.click();
+                return 'focused_chat_div';
+            }
+        }
+
+        // Strategy 2: Standard textarea with chat-like placeholder
+        const textareas = document.querySelectorAll('textarea');
+        for (const el of textareas) {
+            if (el.closest('.xterm, [class*="terminal"]')) continue;
+            if (el.classList.contains('ime-text-area')) continue;
+            if (el.closest('.overflow-guard')) continue;
             const placeholder = (el.placeholder || el.getAttribute('aria-label') || '').toLowerCase();
             if (placeholder.includes('message') || placeholder.includes('ask') ||
                 placeholder.includes('chat') || placeholder.includes('prompt') ||
                 placeholder.includes('type')) {
                 el.focus();
                 el.click();
-                return 'focused';
+                return 'focused_textarea';
             }
         }
-        // Fallback: any visible textarea not in terminal
-        for (const el of candidates) {
-            if (el.closest('.xterm, [class*="terminal"]')) continue;
+
+        // Strategy 3: Fallback — any visible contenteditable NOT in editor
+        for (const el of chatDivs) {
+            if (el.closest('.xterm, [class*="terminal"], .overflow-guard')) continue;
+            if (el.classList.contains('native-edit-context')) continue;
             if (el.offsetHeight > 0) {
                 el.focus();
                 el.click();
                 return 'focused_fallback';
             }
         }
+
         return 'not_found';
     })()
     "#;
@@ -56,24 +76,17 @@ pub async fn send_message(cdp: &Arc<CdpConnection>, text: &str) -> Result<()> {
 
     tokio::time::sleep(Duration::from_millis(100)).await;
 
-    // Step 2: Clear existing text (Ctrl+A → Delete)
-    cdp.send_command(
-        "Input.dispatchKeyEvent",
-        serde_json::json!({
-            "type": "keyDown",
-            "key": "a",
-            "code": "KeyA",
-            "modifiers": 2, // Ctrl on Mac = Meta, but CDP uses modifiers=2 for Ctrl
-            "windowsVirtualKeyCode": 65,
-        }),
-    )
-    .await?;
-    cdp.send_command(
-        "Input.dispatchKeyEvent",
-        serde_json::json!({ "type": "keyUp", "key": "a", "code": "KeyA" }),
-    )
-    .await?;
-    cdp.press_key("Backspace").await?;
+    // Step 2: Clear existing text via JS (more reliable than key events for contenteditable)
+    cdp.evaluate(r#"
+    (function() {
+        const el = document.activeElement;
+        if (el && el.getAttribute('contenteditable') === 'true') {
+            el.textContent = '';
+        } else if (el && el.tagName === 'TEXTAREA') {
+            el.value = '';
+        }
+    })()
+    "#).await?;
 
     tokio::time::sleep(Duration::from_millis(50)).await;
 
