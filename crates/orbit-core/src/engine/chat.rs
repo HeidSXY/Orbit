@@ -64,7 +64,7 @@ const EXTRACT_JS: &str = r#"
         });
         
         var text = (clone.innerText || '').trim();
-        var isCss = /^\s*(@keyframes|@media|\/\*|\.[\w-]+\s*\{|--[\w-]+:)/m.test(text);
+        var isCss = /^\s*(@keyframes|@media|\/\*|\.\[\w-]+\s*\{|--[\w-]+:)/m.test(text);
         if (!isCss && text.length > 2) {
             return JSON.stringify({
                 has_completed: true,
@@ -88,6 +88,15 @@ const EXTRACT_JS: &str = r#"
         }
     }
 
+    // No NOTIFY found — fall through to tailwind fallback
+    return JSON.stringify({ has_completed: false, notify_count: 0 });
+})()
+"#;
+
+/// JS extraction: TAILWIND FALLBACK ONLY (skips NOTIFY)
+/// Used during Working phase since NOTIFY has stale content from previous turn
+const EXTRACT_FALLBACK_JS: &str = r#"
+(function() {
     // ═══ FALLBACK: Tailwind container — LAST TURN ONLY ═══
     // Based on DOM forensics: turn has 3 children:
     //   [0] = user bubble (rounded-lg bg-gray-500/10)
@@ -360,10 +369,10 @@ pub async fn extract_latest(cdp: &Arc<CdpConnection>, working: bool) -> Result<C
         debug!("📋 Working mode: skipping NOTIFY, using tailwind fallback");
     }
 
-    // ── FALLBACK: tailwind extraction (captures live Working content) ──
-    // Try from all contexts
+    // ── FALLBACK: tailwind-only extraction (captures live Working content) ──
+    let fallback_js = EXTRACT_FALLBACK_JS;
     for ctx in &contexts {
-        if let Ok(result) = cdp.evaluate_in_context(ctx.id, EXTRACT_JS).await {
+        if let Ok(result) = cdp.evaluate_in_context(ctx.id, fallback_js).await {
             if let Some(raw) = parse_result(&result) {
                 if raw.has_completed {
                     let preview: String = raw.text_preview.as_deref()
@@ -376,7 +385,7 @@ pub async fn extract_latest(cdp: &Arc<CdpConnection>, working: bool) -> Result<C
     }
 
     // Default context fallback
-    if let Ok(result) = cdp.evaluate(EXTRACT_JS).await {
+    if let Ok(result) = cdp.evaluate(fallback_js).await {
         if let Some(raw) = parse_result(&result) {
             if raw.has_completed {
                 let preview: String = raw.text_preview.as_deref()

@@ -134,15 +134,46 @@
                 // Update content of existing live card
                 const content = liveCard.querySelector('.response-content');
                 if (content) content.innerHTML = html;
+                // Update badge to reflect source
+                const badge = liveCard.querySelector('.response-badge');
+                if (badge) {
+                    badge.className = 'response-badge' + (source === 'notify' ? '' : ' badge-fallback');
+                    badge.textContent = source === 'notify' ? '✓ AI Response' : '📋 AI Response (text)';
+                }
             } else {
                 // Create the live card
                 liveCard = appendTurnCard(html, source, null);
                 liveCard.classList.add('live');
             }
         } else {
-            // Idle (final response): replace live card with permanent one
-            if (liveCard) liveCard.remove();
-            appendTurnCard(html, source, null);
+            // Idle (final response): finalize
+            if (liveCard) {
+                // Update live card content with final version and remove .live
+                const content = liveCard.querySelector('.response-content');
+                if (content) content.innerHTML = html;
+                const badge = liveCard.querySelector('.response-badge');
+                if (badge) {
+                    badge.className = 'response-badge' + (source === 'notify' ? '' : ' badge-fallback');
+                    badge.textContent = source === 'notify' ? '✓ AI Response' : '📋 AI Response (text)';
+                }
+                liveCard.classList.remove('live');
+            } else {
+                // No live card — check if this content is already shown (prevent duplicates)
+                const existing = els.chatMessages.querySelectorAll('.response-card');
+                const newText = (textPreview || '').substring(0, 100);
+                let isDuplicate = false;
+                if (newText.length > 10) {
+                    existing.forEach(function (card) {
+                        const ct = (card.innerText || '').substring(0, 100);
+                        if (ct.indexOf(newText.substring(0, 50)) >= 0) {
+                            isDuplicate = true;
+                        }
+                    });
+                }
+                if (!isDuplicate) {
+                    appendTurnCard(html, source, null);
+                }
+            }
         }
 
         // Auto-scroll
