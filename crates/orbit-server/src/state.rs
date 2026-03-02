@@ -11,6 +11,7 @@ pub struct AppState {
     pub cdp_connection: RwLock<Option<Arc<CdpConnection>>>,
     pub connected_target_id: RwLock<Option<String>>,
     pub ws_clients: ws_hub::WsHub,
+    pub last_response: RwLock<Option<serde_json::Value>>,
 }
 
 impl AppState {
@@ -22,6 +23,7 @@ impl AppState {
             cdp_connection: RwLock::new(None),
             connected_target_id: RwLock::new(None),
             ws_clients: ws_hub::WsHub::new(),
+            last_response: RwLock::new(None),
         }
     }
 

@@ -143,7 +143,14 @@
         card.appendChild(content);
 
         els.chatMessages.appendChild(card);
+        // Auto-scroll: both the chat container and the response content
         els.chatMessages.scrollTop = els.chatMessages.scrollHeight;
+        const contentEl = card.querySelector('.response-content');
+        if (contentEl) {
+            requestAnimationFrame(() => {
+                contentEl.scrollTop = contentEl.scrollHeight;
+            });
+        }
     }
 
     // ─── Open/Proceed button click handler (event delegation) ───

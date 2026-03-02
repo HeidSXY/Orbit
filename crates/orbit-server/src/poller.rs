@@ -58,6 +58,9 @@ pub fn spawn_poller(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
             };
 
             let phase_changed = agent_state.phase != last_phase;
+            let just_finished = phase_changed
+                && last_phase == AgentPhase::Working
+                && agent_state.phase == AgentPhase::Idle;
 
             // Always broadcast state changes
             if phase_changed {
@@ -73,6 +76,12 @@ pub fn spawn_poller(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
                         "status_text": agent_state.status_text,
                     }),
                 );
+
+                // Force content refresh when AI finishes
+                if just_finished {
+                    info!("🔄 Working→Idle: resetting content hash for final refresh");
+                    last_content_hash = 0;
+                }
             }
 
             // ── Always extract content and send if it's new ──
@@ -96,20 +105,23 @@ pub fn spawn_poller(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
                 };
 
                 if content_hash != last_content_hash {
+                    let payload = serde_json::json!({
+                        "html": response.html,
+                        "text_preview": response.text_preview,
+                        "text_length": response.text_length,
+                        "notify_count": chat_status.notify_count,
+                        "source": response.source,
+                        "phase": format!("{:?}", agent_state.phase),
+                    });
                     info!(
                         "📨 Sending completed response ({} chars, {} containers)",
                         response.text_length, chat_status.notify_count
                     );
-                    state.ws_clients.broadcast(
-                        "completed_response",
-                        serde_json::json!({
-                            "html": response.html,
-                            "text_preview": response.text_preview,
-                            "text_length": response.text_length,
-                            "notify_count": chat_status.notify_count,
-                            "source": response.source,
-                        }),
-                    );
+                    state.ws_clients.broadcast("completed_response", payload.clone());
+
+                    // Store for new WS clients
+                    *state.last_response.write().await = Some(payload);
+
                     last_content_hash = content_hash;
                 }
             }

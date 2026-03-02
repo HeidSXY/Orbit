@@ -37,6 +37,20 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
     let client_id = state.ws_clients.add_client().await;
     let mut event_rx = state.ws_clients.subscribe();
 
+    // Send cached last response to new client immediately
+    {
+        let last = state.last_response.read().await;
+        if let Some(ref payload) = *last {
+            let msg = serde_json::json!({
+                "type": "completed_response",
+                "data": payload,
+            });
+            let _ = sender
+                .send(axum::extract::ws::Message::Text(msg.to_string().into()))
+                .await;
+        }
+    }
+
     // Forward broadcast events to this client
     let mut send_task = tokio::spawn(async move {
         while let Ok(msg) = event_rx.recv().await {
