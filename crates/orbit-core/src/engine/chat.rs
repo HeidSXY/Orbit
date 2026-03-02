@@ -83,7 +83,10 @@ const EXTRACT_JS: &str = r#"
         return JSON.stringify({ has_completed: false, notify_count: 0 });
     }
 
-    // Now parse the last child's text into sections
+    // Now parse the last child's text into 3 zones:
+    // ZONE 1: before "Thought for" → user message (SKIP)
+    // ZONE 2: "Thought for" + reasoning lines → thinking (COLLAPSE)
+    // ZONE 3: everything after reasoning stops → AI response (SHOW)
     var fullText = (lastChild.innerText || '').trim();
 
     // Remove trailing Good/Bad
@@ -91,110 +94,91 @@ const EXTRACT_JS: &str = r#"
     fullText = fullText.replace(/\s+(Good|Bad)\s*$/gm, '');
     fullText = fullText.trim();
 
-    // Split into lines/blocks for classification
     var lines = fullText.split('\n');
-    var sections = [];
-    var currentSection = { type: 'unknown', lines: [] };
+
+    var userLines = [];
+    var thinkHeader = '';
+    var thinkLines = [];
+    var responseLines = [];
+    var zone = 'user'; // user → thinking → response
 
     for (var li = 0; li < lines.length; li++) {
         var line = lines[li];
         var trimmed = line.trim();
 
-        // Detect "Thought for Xs" header
-        if (/^Thought for \d+/.test(trimmed)) {
-            // Save previous section
-            if (currentSection.lines.length > 0) {
-                sections.push(currentSection);
+        if (zone === 'user') {
+            // Detect "Thought for Xs" header → switch to thinking
+            if (/^Thought for /i.test(trimmed)) {
+                thinkHeader = trimmed;
+                zone = 'thinking';
+                continue;
             }
-            // This is a thinking header — start thinking section
-            currentSection = { type: 'thinking_header', lines: [trimmed] };
-            sections.push(currentSection);
-            currentSection = { type: 'thinking', lines: [] };
+            userLines.push(line);
             continue;
         }
 
-        // Detect thinking patterns (AI's internal reasoning)
-        if (currentSection.type === 'thinking' || currentSection.type === 'unknown') {
-            var isThinking =
-                /^(The user is|I should|Let me think|From a PM|I'm seeing|Beyond those|Now I should|Looking at)/i.test(trimmed) ||
-                /^(What users|What's low|What differentiates|What creates)/i.test(trimmed);
+        if (zone === 'thinking') {
+            // Check if this line is still reasoning
+            var isReasoning =
+                /^(The user|I should|Let me|From a|I'm seeing|Beyond those|Now I should|Looking at)/i.test(trimmed) ||
+                /^(What users|What's low|What differentiates|What creates)/i.test(trimmed) ||
+                /^(I need to|This is a|No need|I can see|Let's think|Hmm|Actually|So )/i.test(trimmed) ||
+                /^[-*•]\s/.test(trimmed) ||   // bullets in reasoning
+                trimmed === '';               // blank lines within reasoning
 
-            if (isThinking && currentSection.type === 'unknown') {
-                // Switch to thinking
-                if (currentSection.lines.length > 0) {
-                    sections.push(currentSection);
-                }
-                currentSection = { type: 'thinking', lines: [line] };
+            if (isReasoning) {
+                thinkLines.push(line);
                 continue;
             }
+
+            // Not reasoning anymore → switch to response
+            zone = 'response';
+            responseLines.push(line);
+            continue;
         }
 
-        // Detect response start patterns (after thinking)
-        if (currentSection.type === 'thinking') {
-            var isResponse =
-                /^从产品角度/.test(trimmed) ||
-                /^(性价比|方向|用户价值|开发成本)/.test(trimmed) ||
-                /^(①|②|③|④|⑤|🎯|📋|▸)/.test(trimmed) ||
-                /^[|│┌┬]/.test(trimmed) ||  // table
-                /^\d+\.\s/.test(trimmed) ||  // numbered list
-                trimmed.length > 200;        // long text = likely response
-
-            if (isResponse) {
-                // Save thinking, start response
-                if (currentSection.lines.length > 0) {
-                    sections.push(currentSection);
-                }
-                currentSection = { type: 'response', lines: [line] };
-                continue;
-            }
+        if (zone === 'response') {
+            responseLines.push(line);
         }
-
-        currentSection.lines.push(line);
-    }
-    if (currentSection.lines.length > 0) {
-        sections.push(currentSection);
     }
 
-    // Build output HTML from sections
+    // If no "Thought for" was found, treat everything as response
+    if (thinkHeader === '' && responseLines.length === 0) {
+        responseLines = userLines;
+        userLines = [];
+    }
+
+    // Build output HTML
     var htmlParts = [];
     var responseText = '';
 
-    for (var si = 0; si < sections.length; si++) {
-        var sec = sections[si];
-        var secText = sec.lines.join('\n').trim();
-        if (secText.length < 2) continue;
-
-        if (sec.type === 'thinking_header') {
-            htmlParts.push('<details class="thinking"><summary>💭 ' +
-                secText.replace(/</g, '&lt;') + '</summary>');
-            // If next section is thinking content, include it
-            if (si + 1 < sections.length && sections[si + 1].type === 'thinking') {
-                var thinkText = sections[si + 1].lines.join('\n').trim();
-                htmlParts.push('<p class="think-body">' +
-                    thinkText.replace(/</g, '&lt;').replace(/\n/g, '<br>') + '</p>');
-                si++; // skip next section
-            }
-            htmlParts.push('</details>');
-        } else if (sec.type === 'thinking') {
-            // Standalone thinking without header — collapse it
-            htmlParts.push('<details class="thinking"><summary>💭 AI Reasoning</summary>');
+    // Thinking block (collapsed)
+    if (thinkHeader) {
+        htmlParts.push('<details class="thinking"><summary>💭 ' +
+            thinkHeader.replace(/</g, '&lt;') + '</summary>');
+        if (thinkLines.length > 0) {
+            var thinkText = thinkLines.join('\n').trim();
             htmlParts.push('<p class="think-body">' +
-                secText.replace(/</g, '&lt;').replace(/\n/g, '<br>') + '</p>');
-            htmlParts.push('</details>');
-        } else if (sec.type === 'response' || sec.type === 'unknown') {
-            // This is the actual response — format nicely
-            var formatted = secText
+                thinkText.replace(/</g, '&lt;').replace(/\n/g, '<br>') + '</p>');
+        }
+        htmlParts.push('</details>');
+    }
+
+    // AI Response (visible)
+    if (responseLines.length > 0) {
+        var respText = responseLines.join('\n').trim();
+        if (respText.length > 0) {
+            var formatted = respText
                 .replace(/</g, '&lt;')
                 .replace(/>/g, '&gt;')
                 .replace(/\n\n+/g, '</p><p>')
                 .replace(/\n/g, '<br>');
             htmlParts.push('<div class="ai-response"><p>' + formatted + '</p></div>');
-            responseText += secText;
+            responseText = respText;
         }
     }
 
-    responseText = responseText.trim();
-    if (responseText.length < 2 && htmlParts.length === 0) {
+    if (responseText.length < 1 && htmlParts.length === 0) {
         return JSON.stringify({ has_completed: false, notify_count: 0 });
     }
 
