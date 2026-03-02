@@ -440,6 +440,80 @@ body {
     display: none;
 }
 
+/* ── Antigravity components preserved from innerHTML ── */
+.response-content .ai-response pre {
+    background: rgba(0, 0, 0, 0.4);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    padding: 12px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 12px;
+    margin: 8px 0;
+    color: #cbd5e1;
+}
+
+.response-content .ai-response code {
+    font-family: var(--mono);
+    font-size: 12px;
+}
+
+.response-content .ai-response p>code,
+.response-content .ai-response li>code {
+    background: rgba(255, 255, 255, 0.08);
+    padding: 1px 5px;
+    border-radius: 3px;
+}
+
+/* Rounded card-like containers (search results, file cards, command blocks) */
+.response-content .ai-response [class*="rounded"] {
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 8px;
+    margin: 6px 0;
+    overflow: hidden;
+}
+
+.response-content .ai-response [class*="bg-gray"] {
+    background: rgba(255, 255, 255, 0.04);
+}
+
+/* Lists */
+.response-content .ai-response ul,
+.response-content .ai-response ol {
+    padding-left: 20px;
+    margin: 6px 0;
+}
+
+.response-content .ai-response li {
+    margin: 3px 0;
+}
+
+/* Links */
+.response-content .ai-response a {
+    color: #818cf8;
+    text-decoration: none;
+}
+
+/* Bold */
+.response-content .ai-response strong {
+    color: #fff;
+    font-weight: 600;
+}
+
+/* Paragraphs */
+.response-content .ai-response p {
+    margin: 6px 0;
+    line-height: 1.6;
+}
+
+/* Headings inside response */
+.response-content .ai-response h1,
+.response-content .ai-response h2,
+.response-content .ai-response h3 {
+    color: var(--accent);
+    margin: 12px 0 6px;
+}
+
 /* Show Open/Proceed buttons, hide others */
 .response-content button {
     display: none;

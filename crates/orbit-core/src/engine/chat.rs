@@ -89,6 +89,7 @@ const EXTRACT_JS: &str = r#"
     }
 
     // ═══ FALLBACK: Tailwind container — LAST TURN ONLY ═══
+    // Strategy: clone the AI response div and clean UI chrome, preserving structure
     var allDivs = document.querySelectorAll('div');
     var container = null;
     for (var i = 0; i < allDivs.length; i++) {
@@ -106,15 +107,13 @@ const EXTRACT_JS: &str = r#"
         return JSON.stringify({ has_completed: false, notify_count: 0 });
     }
 
-    // Find the LAST meaningful child (= most recent turn)
+    // Find the LAST meaningful turn
     var children = container.children;
     var lastChild = null;
     for (var ci = children.length - 1; ci >= 0; ci--) {
         var text = (children[ci].innerText || '').trim();
         if (text.length < 3) continue;
-        // Skip CSS garbage
         if (/^\s*\/\*/.test(text) || text.indexOf('--color-') >= 0) continue;
-        // Skip pure feedback
         if (/^(Good|Bad)\s*$/i.test(text) || text === 'Good\nBad') continue;
         lastChild = children[ci];
         break;
@@ -124,101 +123,96 @@ const EXTRACT_JS: &str = r#"
         return JSON.stringify({ has_completed: false, notify_count: 0 });
     }
 
-    // Now parse the last child's text into 3 zones:
-    // ZONE 1: before "Thought for" → user message (SKIP)
-    // ZONE 2: "Thought for" + reasoning lines → thinking (COLLAPSE)
-    // ZONE 3: everything after reasoning stops → AI response (SHOW)
-    var fullText = (lastChild.innerText || '').trim();
+    // The turn has ~3 children: [0]=user bubble, [1]=AI response, [2]=hidden feedback
+    // Find the AI response div (the one with actual content, not the user bubble)
+    var aiDiv = null;
+    var userBubbleText = '';
+    for (var ti = 0; ti < lastChild.children.length; ti++) {
+        var kid = lastChild.children[ti];
+        var kidCls = (kid.className || '').toString();
+        // Skip hidden elements
+        if (kidCls.indexOf('hidden') >= 0 || kidCls.indexOf('opacity-0') >= 0) continue;
+        // User message bubble (rounded, colored bg)
+        if (kidCls.indexOf('rounded') >= 0 && kidCls.indexOf('bg-') >= 0) {
+            userBubbleText = (kid.innerText || '').trim();
+            continue;
+        }
+        // The remaining big div is the AI response
+        if ((kid.innerText || '').length > 10) {
+            aiDiv = kid;
+        }
+    }
 
-    // Remove trailing Good/Bad
-    fullText = fullText.replace(/\n\s*(Good|Bad)\s*$/gm, '');
-    fullText = fullText.replace(/\s+(Good|Bad)\s*$/gm, '');
-    fullText = fullText.trim();
+    if (!aiDiv) {
+        // Fallback: use lastChild itself
+        aiDiv = lastChild;
+    }
 
-    var lines = fullText.split('\n');
+    // Clone and clean the AI response div
+    var clone = aiDiv.cloneNode(true);
 
-    var userLines = [];
+    // Remove UI chrome
+    clone.querySelectorAll('svg').forEach(function(s) { s.remove(); });
+    clone.querySelectorAll('style').forEach(function(s) { s.remove(); });
+    // Remove feedback buttons (Good/Bad/Copy etc)
+    clone.querySelectorAll('button').forEach(function(b) {
+        var txt = (b.innerText || '').trim();
+        if (txt === 'Open') {
+            b.setAttribute('data-orbit-action', 'open-artifact');
+        } else if (txt === 'Proceed') {
+            b.setAttribute('data-orbit-action', 'proceed');
+        } else if (/^(Good|Bad|Copy|Copied|Retry)$/i.test(txt) || txt === '') {
+            b.remove();
+        }
+    });
+    // Remove hidden/invisible elements
+    clone.querySelectorAll('[class*="opacity-0"]').forEach(function(e) { e.remove(); });
+    clone.querySelectorAll('[class*="hidden"]').forEach(function(e) {
+        // Don't remove elements that are inside code blocks
+        if (!e.closest('pre') && !e.closest('code')) e.remove();
+    });
+
+    // Extract thinking header if present
     var thinkHeader = '';
-    var thinkLines = [];
-    var responseLines = [];
-    var zone = 'user'; // user → thinking → response
+    var thinkHtml = '';
+    var mainHtml = '';
+    var foundThought = false;
 
-    for (var li = 0; li < lines.length; li++) {
-        var line = lines[li];
-        var trimmed = line.trim();
+    for (var di = 0; di < clone.children.length; di++) {
+        var child = clone.children[di];
+        var childText = (child.innerText || '').trim();
 
-        if (zone === 'user') {
-            // Detect "Thought for Xs" header → switch to thinking
-            if (/^Thought for /i.test(trimmed)) {
-                thinkHeader = trimmed;
-                zone = 'thinking';
-                continue;
+        // Detect "Thought for Xs" block
+        if (!foundThought && /^Thought for /i.test(childText)) {
+            thinkHeader = childText.split('\n')[0]; // first line = header
+            // Rest is thinking content
+            var thinkRest = childText.split('\n').slice(1).join('\n').trim();
+            if (thinkRest.length > 0) {
+                thinkHtml = '<p class="think-body">' + 
+                    thinkRest.replace(/</g, '&lt;').replace(/\n/g, '<br>') + '</p>';
             }
-            userLines.push(line);
+            foundThought = true;
+            child.remove();
+            di--;
             continue;
-        }
-
-        if (zone === 'thinking') {
-            // Check if this line is still reasoning
-            var isReasoning =
-                /^(The user|I should|Let me|From a|I'm seeing|Beyond those|Now I should|Looking at)/i.test(trimmed) ||
-                /^(What users|What's low|What differentiates|What creates)/i.test(trimmed) ||
-                /^(I need to|This is a|No need|I can see|Let's think|Hmm|Actually|So )/i.test(trimmed) ||
-                /^[-*•]\s/.test(trimmed) ||   // bullets in reasoning
-                trimmed === '';               // blank lines within reasoning
-
-            if (isReasoning) {
-                thinkLines.push(line);
-                continue;
-            }
-
-            // Not reasoning anymore → switch to response
-            zone = 'response';
-            responseLines.push(line);
-            continue;
-        }
-
-        if (zone === 'response') {
-            responseLines.push(line);
         }
     }
 
-    // If no "Thought for" was found, treat everything as response
-    if (thinkHeader === '' && responseLines.length === 0) {
-        responseLines = userLines;
-        userLines = [];
-    }
+    mainHtml = clone.innerHTML;
 
-    // Build output HTML
+    // Build output
     var htmlParts = [];
-    var responseText = '';
-
-    // Thinking block (collapsed)
     if (thinkHeader) {
         htmlParts.push('<details class="thinking"><summary>💭 ' +
             thinkHeader.replace(/</g, '&lt;') + '</summary>');
-        if (thinkLines.length > 0) {
-            var thinkText = thinkLines.join('\n').trim();
-            htmlParts.push('<p class="think-body">' +
-                thinkText.replace(/</g, '&lt;').replace(/\n/g, '<br>') + '</p>');
-        }
+        if (thinkHtml) htmlParts.push(thinkHtml);
         htmlParts.push('</details>');
     }
-
-    // AI Response (visible)
-    if (responseLines.length > 0) {
-        var respText = responseLines.join('\n').trim();
-        if (respText.length > 0) {
-            var formatted = respText
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/\n\n+/g, '</p><p>')
-                .replace(/\n/g, '<br>');
-            htmlParts.push('<div class="ai-response"><p>' + formatted + '</p></div>');
-            responseText = respText;
-        }
+    if (mainHtml.trim().length > 0) {
+        htmlParts.push('<div class="ai-response">' + mainHtml + '</div>');
     }
 
+    var responseText = (clone.innerText || '').trim();
     if (responseText.length < 1 && htmlParts.length === 0) {
         return JSON.stringify({ has_completed: false, notify_count: 0 });
     }
