@@ -7,6 +7,7 @@ use tracing_subscriber::{fmt, EnvFilter};
 mod api;
 mod app;
 mod embed;
+mod poller;
 mod state;
 mod ws;
 
@@ -60,6 +61,9 @@ async fn main() {
         cli.cdp_port,
         token.clone(),
     ));
+
+    // Spawn background poller (chat + state extraction)
+    let _poller = poller::spawn_poller(app_state.clone());
 
     // Build Axum app
     let router = app::create_router(app_state.clone());

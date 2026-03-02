@@ -32,7 +32,15 @@ class OrbitGravity {
 
         this.bindEvents();
         if (this.token) {
-            this.startScan();
+            // Check if we have a previously connected target
+            const savedTarget = localStorage.getItem('og_target_id');
+            const savedProject = localStorage.getItem('og_project_name');
+            if (savedTarget) {
+                console.log('🔄 Auto-reconnecting to', savedProject || savedTarget);
+                this.autoReconnect(savedTarget, savedProject || '');
+            } else {
+                this.startScan();
+            }
         } else {
             this.showManualTokenInput();
         }
@@ -162,6 +170,10 @@ class OrbitGravity {
                 return;
             }
 
+            // Save for auto-reconnect on refresh
+            localStorage.setItem('og_target_id', id);
+            localStorage.setItem('og_project_name', title);
+
             this.projectName = title;
             this.connected = true;
             this.showChat();
@@ -170,6 +182,35 @@ class OrbitGravity {
             card.querySelector('.chevron').textContent = '›';
             card.style.pointerEvents = '';
             this.toast(`Connection failed: ${e.message}`, 'error');
+        }
+    }
+
+    // Auto-reconnect to a previously connected target
+    async autoReconnect(targetId, projectName) {
+        try {
+            const res = await this.api('/connect', {
+                method: 'POST',
+                body: JSON.stringify({ target_id: targetId }),
+            });
+
+            if (res.error) {
+                console.warn('Auto-reconnect failed, showing scan', res.error);
+                localStorage.removeItem('og_target_id');
+                localStorage.removeItem('og_project_name');
+                this.startScan();
+                return;
+            }
+
+            this.projectName = res.project || projectName;
+            this.connected = true;
+            this.showChat();
+            this.connectWebSocket();
+            console.log('✅ Auto-reconnected to', this.projectName);
+        } catch (e) {
+            console.warn('Auto-reconnect error:', e);
+            localStorage.removeItem('og_target_id');
+            localStorage.removeItem('og_project_name');
+            this.startScan();
         }
     }
 
@@ -222,9 +263,14 @@ class OrbitGravity {
     }
 
     handleWsMessage(msg) {
+        console.log(`📨 WS [${msg.type}]`, msg.data?.turns?.length ?? '');
+
         switch (msg.type) {
             case 'state_update':
                 this.updateState(msg.data);
+                break;
+            case 'chat_snapshot':
+                this.handleChatSnapshot(msg.data);
                 break;
             case 'chat_message':
                 this.addChatMessage(msg.data);
@@ -236,7 +282,98 @@ class OrbitGravity {
             case 'notification':
                 this.toast(msg.data.message, msg.data.level || 'info');
                 break;
+            case 'connection':
+                if (msg.data.status === 'connected') {
+                    this.toast(`Connected to ${msg.data.title || 'Antigravity'}`, 'success');
+                }
+                break;
         }
+    }
+
+    // Handle full chat snapshot — clear and re-render everything
+    handleChatSnapshot(data) {
+        const container = document.getElementById('chat-messages');
+        container.innerHTML = '';
+
+        if (data.turns && data.turns.length > 0) {
+            data.turns.forEach(turn => this.addTurnFromHTML(turn));
+        } else {
+            container.innerHTML = `
+                <div id="empty-state" class="empty-state">
+                    <div class="empty-icon">
+                        <div class="loading-spinner"></div>
+                    </div>
+                    <p>Scanning Antigravity chat...</p>
+                    <p class="status-detail">Looking for chat content</p>
+                </div>`;
+        }
+    }
+
+    // Append a single turn to the chat container
+    addTurnFromHTML(turn) {
+        const container = document.getElementById('chat-messages');
+        const emptyState = document.getElementById('empty-state');
+        if (emptyState) emptyState.remove();
+
+        const el = document.createElement('div');
+        el.classList.add('message', `message-${turn.role}`);
+        el.id = `turn-${turn.index}`;
+        el.dataset.status = turn.status || 'done';
+
+        this.renderTurnContent(el, turn);
+        container.appendChild(el);
+        this.autoScroll();
+    }
+
+    // Render turn content based on status
+    renderTurnContent(el, turn) {
+        const status = turn.status || 'done';
+        el.dataset.status = status;
+        el.classList.toggle('streaming', !!turn.streaming);
+        el.innerHTML = '';
+
+        const content = document.createElement('div');
+        content.classList.add('turn-content', 'antigravity-content');
+
+        switch (status) {
+            case 'generating':
+                content.innerHTML = `
+                    <div class="status-indicator generating">
+                        <div class="loading-spinner small"></div>
+                        <span>Generating...</span>
+                    </div>`;
+                break;
+
+            case 'thinking':
+                content.innerHTML = `
+                    <div class="status-indicator thinking">
+                        <div class="thinking-dots"><span></span><span></span><span></span></div>
+                        <span>Thinking...</span>
+                    </div>`;
+                break;
+
+            case 'working':
+                // Working: show text preview with streaming indicator
+                if (turn.html) {
+                    content.innerHTML = turn.html;
+                } else {
+                    content.innerHTML = `<p class="text-muted">${turn.text_preview || 'Working...'}</p>`;
+                }
+                content.innerHTML += `
+                    <div class="status-indicator working">
+                        <div class="loading-spinner small"></div>
+                        <span>Working...</span>
+                    </div>`;
+                break;
+
+            case 'done':
+            default:
+                // Done: use html directly (from notify-user-container or textToHTML)
+                content.innerHTML = turn.html || '';
+                break;
+        }
+
+        el.appendChild(content);
     }
 
     // ===== State Updates =====
@@ -507,7 +644,7 @@ class OrbitGravity {
         try {
             await this.api('/chat', {
                 method: 'POST',
-                body: JSON.stringify({ message: text }),
+                body: JSON.stringify({ text: text }),
             });
         } catch (e) {
             this.addChatMessage({ role: 'system', content: `❌ Failed to send: ${e.message}` });

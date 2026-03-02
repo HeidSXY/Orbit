@@ -33,9 +33,20 @@ pub struct CdpConnection {
     cmd_tx: mpsc::Sender<String>,
     event_tx: broadcast::Sender<CdpEvent>,
     pending: Arc<Mutex<std::collections::HashMap<u64, PendingRequest>>>,
+    /// Runtime execution context IDs — collected from Runtime.executionContextCreated events.
+    /// These include webview iframe contexts where chat lives.
+    runtime_contexts: Arc<Mutex<Vec<RuntimeContext>>>,
     cancel: CancellationToken,
     _writer_handle: JoinHandle<()>,
     _reader_handle: JoinHandle<()>,
+}
+
+/// A runtime execution context discovered via CDP events
+#[derive(Debug, Clone)]
+pub struct RuntimeContext {
+    pub id: u64,
+    pub origin: String,
+    pub name: String,
 }
 
 impl Drop for CdpConnection {
@@ -87,9 +98,14 @@ impl CdpConnection {
             debug!("CDP writer task ended");
         });
 
+        // Shared runtime contexts — collected from Runtime.executionContextCreated events
+        let runtime_contexts: Arc<Mutex<Vec<RuntimeContext>>> =
+            Arc::new(Mutex::new(Vec::new()));
+
         // Reader task — receives responses and events from CDP
         let pending_clone = pending.clone();
         let event_tx_clone = event_tx.clone();
+        let contexts_clone = runtime_contexts.clone();
         let cancel_r = cancel.clone();
         let reader_handle = tokio::spawn(async move {
             loop {
@@ -123,7 +139,36 @@ impl CdpConnection {
                                         } else if let Some(method) =
                                             json.get("method").and_then(|m| m.as_str())
                                         {
-                                            // CDP event
+                                            // Track runtime execution contexts
+                                            if method == "Runtime.executionContextCreated" {
+                                                if let Some(ctx) = json.get("params")
+                                                    .and_then(|p| p.get("context"))
+                                                {
+                                                    let ctx_id = ctx.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
+                                                    let origin = ctx.get("origin").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                                                    let name = ctx.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                                                    if ctx_id > 0 {
+                                                        let mut ctxs = contexts_clone.lock().await;
+                                                        ctxs.push(RuntimeContext { id: ctx_id, origin, name });
+                                                        debug!("📎 Context created: id={} (total: {})", ctx_id, ctxs.len());
+                                                    }
+                                                }
+                                            } else if method == "Runtime.executionContextDestroyed" {
+                                                if let Some(ctx_id) = json.get("params")
+                                                    .and_then(|p| p.get("executionContextId"))
+                                                    .and_then(|v| v.as_u64())
+                                                {
+                                                    let mut ctxs = contexts_clone.lock().await;
+                                                    ctxs.retain(|c| c.id != ctx_id);
+                                                    debug!("📎 Context destroyed: id={} (total: {})", ctx_id, ctxs.len());
+                                                }
+                                            } else if method == "Runtime.executionContextsCleared" {
+                                                let mut ctxs = contexts_clone.lock().await;
+                                                ctxs.clear();
+                                                debug!("📎 All contexts cleared");
+                                            }
+
+                                            // CDP event broadcast
                                             let event = CdpEvent {
                                                 method: method.to_string(),
                                                 params: json
@@ -162,6 +207,7 @@ impl CdpConnection {
             cmd_tx,
             event_tx,
             pending,
+            runtime_contexts,
             cancel,
             _writer_handle: writer_handle,
             _reader_handle: reader_handle,
@@ -171,7 +217,11 @@ impl CdpConnection {
         conn.send_command("Runtime.enable", Value::Null).await?;
         conn.send_command("Page.enable", Value::Null).await?;
 
-        info!("✅ CDP connected successfully");
+        // Give time for Runtime.executionContextCreated events to arrive
+        tokio::time::sleep(Duration::from_millis(500)).await;
+
+        let ctx_count = conn.runtime_contexts.lock().await.len();
+        info!("✅ CDP connected successfully ({} runtime contexts)", ctx_count);
         Ok(conn)
     }
 
@@ -272,6 +322,39 @@ impl CdpConnection {
             .and_then(|r| r.get("value"))
             .cloned()
             .unwrap_or(Value::Null))
+    }
+
+    /// Evaluate JavaScript inside a specific frame (iframe) by creating an isolated world.
+    /// This bypasses cross-origin restrictions by executing directly in the frame's context.
+    pub async fn evaluate_in_frame(
+        &self,
+        frame_id: &str,
+        expression: &str,
+    ) -> Result<Value> {
+        // Create an isolated world in the target frame
+        let world = self
+            .send_command(
+                "Page.createIsolatedWorld",
+                serde_json::json!({
+                    "frameId": frame_id,
+                    "worldName": "orbit_extractor",
+                    "grantUniveralAccess": true,
+                }),
+            )
+            .await?;
+
+        let context_id = world
+            .get("executionContextId")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| OrbitError::CommandFailed("No execution context returned".into()))?;
+
+        self.evaluate_in_context(context_id, expression).await
+    }
+
+    /// Get all runtime execution context IDs (discovered via Runtime.executionContextCreated events)
+    /// These include webview iframe contexts where chat content lives.
+    pub async fn get_runtime_context_ids(&self) -> Vec<RuntimeContext> {
+        self.runtime_contexts.lock().await.clone()
     }
 
     /// Get all execution contexts (frames/iframes)

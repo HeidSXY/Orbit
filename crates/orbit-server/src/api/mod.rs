@@ -1,4 +1,6 @@
 pub mod connect;
+pub mod chat;
+pub mod actions;
 
 use std::sync::Arc;
 
@@ -9,10 +11,23 @@ use crate::state::AppState;
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/health", axum::routing::get(health))
+        // Connection management
         .route("/windows", axum::routing::get(connect::list_windows))
         .route("/connect", axum::routing::post(connect::connect_to_window))
         .route("/disconnect", axum::routing::post(connect::disconnect))
         .route("/state", axum::routing::get(connect::get_state))
+        // Chat
+        .route("/chat", axum::routing::get(chat::get_chat))
+        .route("/chat", axum::routing::post(chat::send_chat))
+        .route("/debug/chat", axum::routing::get(chat::debug_chat))
+        // Actions
+        .route("/accept", axum::routing::post(actions::accept))
+        .route("/reject", axum::routing::post(actions::reject))
+        .route("/stop", axum::routing::post(actions::stop))
+        .route(
+            "/antigravity-state",
+            axum::routing::get(actions::get_antigravity_state),
+        )
 }
 
 async fn health() -> axum::Json<serde_json::Value> {
