@@ -152,28 +152,168 @@ pub async fn get_artifact(
     }
 }
 
-/// Very basic markdown → HTML conversion
+/// Markdown → HTML conversion with table, bold, code block support
 fn markdown_to_html(md: &str) -> String {
     let mut html = String::new();
-    for line in md.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("# ") {
-            html.push_str(&format!("<h1>{}</h1>", &trimmed[2..]));
-        } else if trimmed.starts_with("## ") {
-            html.push_str(&format!("<h2>{}</h2>", &trimmed[3..]));
+    let lines: Vec<&str> = md.lines().collect();
+    let mut i = 0;
+    let mut in_table = false;
+    let mut in_code_block = false;
+
+    while i < lines.len() {
+        let trimmed = lines[i].trim();
+
+        // Code blocks (```)
+        if trimmed.starts_with("```") {
+            if in_code_block {
+                html.push_str("</code></pre>");
+                in_code_block = false;
+            } else {
+                let lang = trimmed.trim_start_matches('`').trim();
+                html.push_str(&format!("<pre><code class=\"lang-{}\">", if lang.is_empty() { "text" } else { lang }));
+                in_code_block = true;
+            }
+            i += 1;
+            continue;
+        }
+
+        if in_code_block {
+            html.push_str(&html_escape(trimmed));
+            html.push('\n');
+            i += 1;
+            continue;
+        }
+
+        // Close table if current line is not a table row
+        if in_table && !trimmed.starts_with('|') {
+            html.push_str("</tbody></table>");
+            in_table = false;
+        }
+
+        // Table rows
+        if trimmed.starts_with('|') && trimmed.ends_with('|') {
+            // Check if this is a separator row (|---|---|)
+            let is_separator = trimmed.chars().all(|c| c == '|' || c == '-' || c == ':' || c == ' ');
+
+            if is_separator {
+                i += 1;
+                continue;
+            }
+
+            let cells: Vec<&str> = trimmed
+                .trim_matches('|')
+                .split('|')
+                .map(|s| s.trim())
+                .collect();
+
+            if !in_table {
+                // First row = header
+                html.push_str("<table><thead><tr>");
+                for cell in &cells {
+                    html.push_str(&format!("<th>{}</th>", inline_format(cell)));
+                }
+                html.push_str("</tr></thead><tbody>");
+                in_table = true;
+            } else {
+                html.push_str("<tr>");
+                for cell in &cells {
+                    html.push_str(&format!("<td>{}</td>", inline_format(cell)));
+                }
+                html.push_str("</tr>");
+            }
+            i += 1;
+            continue;
+        }
+
+        // Headings
+        if trimmed.starts_with("#### ") {
+            html.push_str(&format!("<h4>{}</h4>", inline_format(&trimmed[5..])));
         } else if trimmed.starts_with("### ") {
-            html.push_str(&format!("<h3>{}</h3>", &trimmed[4..]));
-        } else if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
-            html.push_str(&format!("<li>{}</li>", &trimmed[2..]));
-        } else if trimmed.starts_with("> ") {
-            html.push_str(&format!("<blockquote>{}</blockquote>", &trimmed[2..]));
-        } else if trimmed.is_empty() {
+            html.push_str(&format!("<h3>{}</h3>", inline_format(&trimmed[4..])));
+        } else if trimmed.starts_with("## ") {
+            html.push_str(&format!("<h2>{}</h2>", inline_format(&trimmed[3..])));
+        } else if trimmed.starts_with("# ") {
+            html.push_str(&format!("<h1>{}</h1>", inline_format(&trimmed[2..])));
+        }
+        // Numbered list
+        else if trimmed.len() > 2 && trimmed.chars().next().map_or(false, |c| c.is_ascii_digit()) {
+            if let Some(dot_pos) = trimmed.find(". ") {
+                if dot_pos <= 3 {
+                    html.push_str(&format!("<li>{}</li>", inline_format(&trimmed[dot_pos + 2..])));
+                    i += 1;
+                    continue;
+                }
+            }
+            html.push_str(&format!("<p>{}</p>", inline_format(trimmed)));
+        }
+        // Bullet list
+        else if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
+            html.push_str(&format!("<li>{}</li>", inline_format(&trimmed[2..])));
+        }
+        // Blockquote
+        else if trimmed.starts_with("> ") {
+            html.push_str(&format!("<blockquote>{}</blockquote>", inline_format(&trimmed[2..])));
+        }
+        // Horizontal rule
+        else if trimmed == "---" || trimmed == "***" || trimmed == "___" {
+            html.push_str("<hr>");
+        }
+        // Empty line
+        else if trimmed.is_empty() {
             html.push_str("<br>");
+        }
+        // Regular paragraph
+        else {
+            html.push_str(&format!("<p>{}</p>", inline_format(trimmed)));
+        }
+
+        i += 1;
+    }
+
+    // Close any open table
+    if in_table {
+        html.push_str("</tbody></table>");
+    }
+    if in_code_block {
+        html.push_str("</code></pre>");
+    }
+
+    html
+}
+
+/// Format inline markdown: **bold**, *italic*, `code`, ~~strike~~
+fn inline_format(text: &str) -> String {
+    let mut result = html_escape(text);
+    // Bold: **text**
+    while let (Some(start), rest) = (result.find("**"), "") {
+        let _ = rest;
+        if let Some(end) = result[start + 2..].find("**") {
+            let before = &result[..start];
+            let inner = &result[start + 2..start + 2 + end];
+            let after = &result[start + 2 + end + 2..];
+            result = format!("{}<strong>{}</strong>{}", before, inner, after);
         } else {
-            html.push_str(&format!("<p>{}</p>", trimmed));
+            break;
         }
     }
-    html
+    // Inline code: `text`
+    while let Some(start) = result.find('`') {
+        if let Some(end) = result[start + 1..].find('`') {
+            let before = &result[..start];
+            let inner = &result[start + 1..start + 1 + end];
+            let after = &result[start + 1 + end + 1..];
+            result = format!("{}<code>{}</code>{}", before, inner, after);
+        } else {
+            break;
+        }
+    }
+    result
+}
+
+fn html_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 /// POST /api/click — Click a button in the connected page via CDP

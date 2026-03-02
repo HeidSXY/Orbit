@@ -570,6 +570,70 @@ body {
     padding-left: 4px;
 }
 
+.artifact-modal-body table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 12px 0;
+    font-size: 13px;
+    overflow-x: auto;
+    display: block;
+}
+
+.artifact-modal-body thead {
+    display: table;
+    width: 100%;
+    table-layout: fixed;
+}
+
+.artifact-modal-body tbody {
+    display: table;
+    width: 100%;
+    table-layout: fixed;
+}
+
+.artifact-modal-body th {
+    background: rgba(99, 102, 241, 0.15);
+    color: #a5b4fc;
+    font-weight: 600;
+    text-align: left;
+    padding: 8px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    white-space: nowrap;
+}
+
+.artifact-modal-body td {
+    padding: 6px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    color: var(--text);
+}
+
+.artifact-modal-body tbody tr:nth-child(even) {
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.artifact-modal-body tbody tr:nth-child(odd) {
+    background: rgba(255, 255, 255, 0.01);
+}
+
+.artifact-modal-body code {
+    background: rgba(255, 255, 255, 0.08);
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-family: var(--mono);
+    font-size: 12px;
+}
+
+.artifact-modal-body strong {
+    color: #fff;
+    font-weight: 600;
+}
+
+.artifact-modal-body hr {
+    border: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    margin: 16px 0;
+}
+
 .artifact-modal-body blockquote {
     border-left: 3px solid var(--accent);
     padding: 4px 12px;
