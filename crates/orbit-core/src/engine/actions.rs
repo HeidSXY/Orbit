@@ -11,12 +11,14 @@ use tracing::{info, warn};
 use crate::cdp::CdpConnection;
 use crate::Result;
 
-/// Send a chat message by typing into Antigravity's chat input
+/// Send a chat message by typing into Antigravity's chat input.
+/// Searches ALL execution contexts (not just default) since the chat
+/// input typically lives in context 2 (main Antigravity content).
 pub async fn send_message(cdp: &Arc<CdpConnection>, text: &str) -> Result<()> {
     let preview: String = text.chars().take(40).collect();
     info!("📝 Sending message: {}...", preview);
 
-    // Step 1: Focus the chat input via JS
+    // JS to focus the chat input
     let focus_js = r#"
     (function() {
         // Strategy 1: Claw's chat input — contenteditable div with cursor-text class
@@ -65,10 +67,37 @@ pub async fn send_message(cdp: &Arc<CdpConnection>, text: &str) -> Result<()> {
     })()
     "#;
 
-    let result = cdp.evaluate(focus_js).await?;
-    let status = result.as_str().unwrap_or("unknown");
-    if status == "not_found" {
-        warn!("⚠️ Could not find chat input");
+    // Try ALL execution contexts (main app is often in ctx 2, not default)
+    let contexts = cdp.get_runtime_context_ids().await;
+    let mut focused = false;
+    let mut focus_context_id: Option<u64> = None;
+
+    // Try the main page context first
+    if let Ok(result) = cdp.evaluate(focus_js).await {
+        let status = result.as_str().unwrap_or("not_found");
+        if status != "not_found" {
+            info!("🎯 Focus result (default ctx): {}", status);
+            focused = true;
+        }
+    }
+
+    // If default context didn't find input, try other contexts
+    if !focused {
+        for ctx in &contexts {
+            if let Ok(result) = cdp.evaluate_in_context(ctx.id, focus_js).await {
+                let status = result.as_str().unwrap_or("not_found");
+                if status != "not_found" {
+                    info!("🎯 Focus result (ctx={}): {}", ctx.id, status);
+                    focused = true;
+                    focus_context_id = Some(ctx.id);
+                    break;
+                }
+            }
+        }
+    }
+
+    if !focused {
+        warn!("⚠️ Could not find chat input in any context");
         return Err(crate::error::OrbitError::CommandFailed(
             "Chat input not found".into(),
         ));
@@ -76,8 +105,8 @@ pub async fn send_message(cdp: &Arc<CdpConnection>, text: &str) -> Result<()> {
 
     tokio::time::sleep(Duration::from_millis(100)).await;
 
-    // Step 2: Clear existing text via JS (more reliable than key events for contenteditable)
-    cdp.evaluate(r#"
+    // Step 2: Clear existing text via JS
+    let clear_js = r#"
     (function() {
         const el = document.activeElement;
         if (el && el.getAttribute('contenteditable') === 'true') {
@@ -86,7 +115,13 @@ pub async fn send_message(cdp: &Arc<CdpConnection>, text: &str) -> Result<()> {
             el.value = '';
         }
     })()
-    "#).await?;
+    "#;
+
+    if let Some(ctx_id) = focus_context_id {
+        let _ = cdp.evaluate_in_context(ctx_id, clear_js).await;
+    } else {
+        let _ = cdp.evaluate(clear_js).await;
+    }
 
     tokio::time::sleep(Duration::from_millis(50)).await;
 
@@ -106,30 +141,48 @@ pub async fn send_message(cdp: &Arc<CdpConnection>, text: &str) -> Result<()> {
 /// Uses Ctrl+Shift+Enter or CDP click
 pub async fn accept(cdp: &Arc<CdpConnection>) -> Result<()> {
     info!("🟢 Accept action");
-    // Try keyboard shortcut first (Antigravity standard shortcut)
-    let result = cdp
-        .evaluate(
-            r#"
-        (function() {
-            // Find and click Accept button
-            const btns = document.querySelectorAll('button, [role="button"]');
-            for (const btn of btns) {
-                const text = (btn.textContent || '').toLowerCase();
-                const label = (btn.getAttribute('aria-label') || '').toLowerCase();
-                if (text.includes('accept') || label.includes('accept')) {
-                    btn.click();
-                    return 'clicked';
+
+    let click_js = r#"
+    (function() {
+        // Find and click Accept button
+        const btns = document.querySelectorAll('button, [role="button"]');
+        for (const btn of btns) {
+            const text = (btn.textContent || '').toLowerCase();
+            const label = (btn.getAttribute('aria-label') || '').toLowerCase();
+            if (text.includes('accept') || label.includes('accept')) {
+                btn.click();
+                return 'clicked';
+            }
+        }
+        return 'not_found';
+    })()
+    "#;
+
+    // Try all contexts (accept button may be in context 2)
+    let mut found = false;
+    let contexts = cdp.get_runtime_context_ids().await;
+
+    // Default context first
+    if let Ok(result) = cdp.evaluate(click_js).await {
+        if result.as_str() == Some("clicked") {
+            found = true;
+        }
+    }
+
+    if !found {
+        for ctx in &contexts {
+            if let Ok(result) = cdp.evaluate_in_context(ctx.id, click_js).await {
+                if result.as_str() == Some("clicked") {
+                    info!("🟢 Accept clicked in ctx={}", ctx.id);
+                    found = true;
+                    break;
                 }
             }
-            return 'not_found';
-        })()
-    "#,
-        )
-        .await?;
+        }
+    }
 
-    if result.as_str() == Some("not_found") {
+    if !found {
         warn!("Accept button not found, trying keyboard shortcut");
-        // Fallback: keyboard shortcut
         send_key_combo(cdp, &["Control", "Shift"], "Enter").await?;
     }
 
@@ -139,27 +192,46 @@ pub async fn accept(cdp: &Arc<CdpConnection>) -> Result<()> {
 /// Reject the current action
 pub async fn reject(cdp: &Arc<CdpConnection>) -> Result<()> {
     info!("🔴 Reject action");
-    let result = cdp
-        .evaluate(
-            r#"
-        (function() {
-            const btns = document.querySelectorAll('button, [role="button"]');
-            for (const btn of btns) {
-                const text = (btn.textContent || '').toLowerCase();
-                const label = (btn.getAttribute('aria-label') || '').toLowerCase();
-                if (text.includes('reject') || label.includes('reject') ||
-                    text.includes('discard') || label.includes('discard')) {
-                    btn.click();
-                    return 'clicked';
+
+    let click_js = r#"
+    (function() {
+        const btns = document.querySelectorAll('button, [role="button"]');
+        for (const btn of btns) {
+            const text = (btn.textContent || '').toLowerCase();
+            const label = (btn.getAttribute('aria-label') || '').toLowerCase();
+            if (text.includes('reject') || label.includes('reject') ||
+                text.includes('discard') || label.includes('discard')) {
+                btn.click();
+                return 'clicked';
+            }
+        }
+        return 'not_found';
+    })()
+    "#;
+
+    // Try all contexts
+    let mut found = false;
+    let contexts = cdp.get_runtime_context_ids().await;
+
+    if let Ok(result) = cdp.evaluate(click_js).await {
+        if result.as_str() == Some("clicked") {
+            found = true;
+        }
+    }
+
+    if !found {
+        for ctx in &contexts {
+            if let Ok(result) = cdp.evaluate_in_context(ctx.id, click_js).await {
+                if result.as_str() == Some("clicked") {
+                    info!("🔴 Reject clicked in ctx={}", ctx.id);
+                    found = true;
+                    break;
                 }
             }
-            return 'not_found';
-        })()
-    "#,
-        )
-        .await?;
+        }
+    }
 
-    if result.as_str() == Some("not_found") {
+    if !found {
         warn!("Reject button not found");
     }
 
@@ -169,38 +241,58 @@ pub async fn reject(cdp: &Arc<CdpConnection>) -> Result<()> {
 /// Stop current AI generation
 pub async fn stop_generation(cdp: &Arc<CdpConnection>) -> Result<()> {
     info!("⏹️ Stop generation");
-    // Try to click the stop/cancel button
-    let result = cdp
-        .evaluate(
-            r#"
-        (function() {
-            // Antigravity-specific stop button selectors
-            const selectors = [
-                '[data-tooltip-id*="cancel"]',
-                '.bg-red-500',
-                'button[aria-label*="Stop" i]',
-                'button[aria-label*="Cancel" i]',
-            ];
-            for (const sel of selectors) {
-                const btn = document.querySelector(sel);
-                if (btn) { btn.click(); return 'clicked:' + sel; }
+
+    let click_js = r#"
+    (function() {
+        // Antigravity-specific stop button selectors
+        const selectors = [
+            '[data-tooltip-id*="cancel"]',
+            '.bg-red-500',
+            'button[aria-label*="Stop" i]',
+            'button[aria-label*="Cancel" i]',
+        ];
+        for (const sel of selectors) {
+            const btn = document.querySelector(sel);
+            if (btn) { btn.click(); return 'clicked:' + sel; }
+        }
+        // Fallback: find by text
+        const btns = document.querySelectorAll('button, [role="button"]');
+        for (const btn of btns) {
+            const text = (btn.textContent || '').toLowerCase();
+            if (text.includes('stop') || text.includes('cancel')) {
+                btn.click();
+                return 'clicked:text';
             }
-            // Fallback: find by text
-            const btns = document.querySelectorAll('button, [role="button"]');
-            for (const btn of btns) {
-                const text = (btn.textContent || '').toLowerCase();
-                if (text.includes('stop') || text.includes('cancel')) {
-                    btn.click();
-                    return 'clicked:text';
+        }
+        return 'not_found';
+    })()
+    "#;
+
+    // Try all contexts
+    let mut found = false;
+    let contexts = cdp.get_runtime_context_ids().await;
+
+    if let Ok(result) = cdp.evaluate(click_js).await {
+        let s = result.as_str().unwrap_or("not_found");
+        if s.starts_with("clicked") {
+            found = true;
+        }
+    }
+
+    if !found {
+        for ctx in &contexts {
+            if let Ok(result) = cdp.evaluate_in_context(ctx.id, click_js).await {
+                let s = result.as_str().unwrap_or("not_found");
+                if s.starts_with("clicked") {
+                    info!("⏹️ Stop clicked in ctx={}", ctx.id);
+                    found = true;
+                    break;
                 }
             }
-            return 'not_found';
-        })()
-    "#,
-        )
-        .await?;
+        }
+    }
 
-    if result.as_str().map_or(true, |s| s.starts_with("not_found")) {
+    if !found {
         warn!("Stop button not found, sending Escape");
         cdp.press_key("Escape").await?;
     }
