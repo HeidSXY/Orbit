@@ -21,7 +21,8 @@ pub fn spawn_poller(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
         info!("🔄 Poller started (Plan B: state-driven)");
 
         let mut last_phase = AgentPhase::Idle;
-        let mut last_notify_count: usize = 0;
+        let mut last_content_hash: u64 = 0;
+        let mut last_target_id = String::new();
 
         loop {
             tokio::time::sleep(Duration::from_millis(1500)).await;
@@ -36,6 +37,15 @@ pub fn spawn_poller(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
             // Need at least one client
             if state.ws_clients.client_count().await == 0 {
                 continue;
+            }
+
+            // Reset counters when target changes (window switch)
+            let current_target = cdp.ws_url().to_string();
+            if current_target != last_target_id {
+                info!("🔄 Target changed, resetting state");
+                last_content_hash = 0;
+                last_phase = AgentPhase::Idle;
+                last_target_id = current_target;
             }
 
             // ── Extract state ──
@@ -65,15 +75,7 @@ pub fn spawn_poller(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
                 );
             }
 
-            // ── Grab content when AI finishes (working/needs_action → idle) ──
-            // OR when a new notify container appears
-            let should_grab = match (last_phase, agent_state.phase) {
-                (AgentPhase::Working, AgentPhase::Idle) => true,
-                (AgentPhase::NeedsAction, AgentPhase::Idle) => true,
-                _ => false,
-            };
-
-            // Also check for new notify containers even without phase change
+            // ── Always extract content and send if it's new ──
             let chat_status = match chat::extract_latest(cdp).await {
                 Ok(s) => s,
                 Err(e) => {
@@ -83,10 +85,17 @@ pub fn spawn_poller(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
                 }
             };
 
-            let new_content = chat_status.notify_count > last_notify_count;
+            if let Some(ref response) = chat_status.latest_response {
+                // Simple content hash for dedup
+                let content_hash = {
+                    use std::hash::{Hash, Hasher};
+                    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                    response.text_preview.hash(&mut hasher);
+                    response.text_length.hash(&mut hasher);
+                    hasher.finish()
+                };
 
-            if should_grab || new_content {
-                if let Some(ref response) = chat_status.latest_response {
+                if content_hash != last_content_hash {
                     info!(
                         "📨 Sending completed response ({} chars, {} containers)",
                         response.text_length, chat_status.notify_count
@@ -100,11 +109,12 @@ pub fn spawn_poller(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
                             "notify_count": chat_status.notify_count,
                         }),
                     );
+                    last_content_hash = content_hash;
                 }
-                last_notify_count = chat_status.notify_count;
             }
 
             last_phase = agent_state.phase;
         }
     })
 }
+
