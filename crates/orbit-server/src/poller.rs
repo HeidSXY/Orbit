@@ -131,6 +131,9 @@ pub fn spawn_poller(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
                                 &response.source,
                             ) {
                                 tracing::error!("Store error: {}", e);
+                            } else {
+                                // Clear last_response — history is now the source of truth
+                                *state.last_response.write().await = None;
                             }
                         }
                     }

@@ -39,6 +39,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
 
     // Send turn history for current session
     {
+        let mut history_sent = false;
         let session_id = state.current_session_id.read().await.clone();
         if let Some(ref sid) = session_id {
             match state.store.get_turns(sid) {
@@ -63,21 +64,24 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         .send(axum::extract::ws::Message::Text(msg.to_string().into()))
                         .await;
                     tracing::info!("📜 Sent {} history turns to new client", turns.len());
+                    history_sent = true;
                 }
                 _ => {}
             }
         }
 
-        // Also send latest live response if any
-        let last = state.last_response.read().await;
-        if let Some(ref payload) = *last {
-            let msg = serde_json::json!({
-                "type": "completed_response",
-                "data": payload,
-            });
-            let _ = sender
-                .send(axum::extract::ws::Message::Text(msg.to_string().into()))
-                .await;
+        // Only send last_response if no history was sent (avoid duplicates)
+        if !history_sent {
+            let last = state.last_response.read().await;
+            if let Some(ref payload) = *last {
+                let msg = serde_json::json!({
+                    "type": "completed_response",
+                    "data": payload,
+                });
+                let _ = sender
+                    .send(axum::extract::ws::Message::Text(msg.to_string().into()))
+                    .await;
+            }
         }
     }
 
