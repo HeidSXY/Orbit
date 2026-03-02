@@ -77,11 +77,9 @@ pub fn spawn_poller(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
                     }),
                 );
 
-                // Force content refresh when AI finishes
-                if just_finished {
-                    info!("🔄 Working→Idle: resetting content hash for final refresh");
-                    last_content_hash = 0;
-                }
+                // Force content refresh on ANY phase change
+                info!("🔄 Phase changed: resetting content hash for fresh push");
+                last_content_hash = 0;
             }
 
             // ── Always extract content and send if it's new ──
