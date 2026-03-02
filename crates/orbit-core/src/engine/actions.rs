@@ -13,7 +13,8 @@ use crate::Result;
 
 /// Send a chat message by typing into Antigravity's chat input
 pub async fn send_message(cdp: &Arc<CdpConnection>, text: &str) -> Result<()> {
-    info!("📝 Sending message: {}...", &text[..text.len().min(50)]);
+    let preview: String = text.chars().take(40).collect();
+    info!("📝 Sending message: {}...", preview);
 
     // Step 1: Focus the chat input via JS
     let focus_js = r#"

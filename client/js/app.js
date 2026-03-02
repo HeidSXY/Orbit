@@ -51,6 +51,9 @@
     let currentPhase = 'idle';
     let reconnectTimer = null;
 
+    // ─── Auth token (from URL ?token=xxx) ───
+    const TOKEN = new URLSearchParams(location.search).get('token') || '';
+
     // ─── Screens ───
     function showScreen(name) {
         Object.values(screens).forEach(s => s.classList.remove('active'));
@@ -73,8 +76,9 @@
     // ─── API helpers ───
     const BASE = location.origin + '/api';
 
-    async function api(path, opts) {
+    async function api(path, opts = {}) {
         try {
+            opts.headers = Object.assign({ 'Authorization': 'Bearer ' + TOKEN }, opts.headers || {});
             const resp = await fetch(BASE + path, opts);
             return await resp.json();
         } catch (e) {
@@ -140,7 +144,7 @@
     // ─── WebSocket ───
     function connectWs() {
         const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-        const url = proto + '://' + location.host + '/ws';
+        const url = proto + '://' + location.host + '/ws?token=' + TOKEN;
 
         ws = new WebSocket(url);
 
@@ -238,7 +242,7 @@
         const result = await api('/connect', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ window_id: windowId }),
+            body: JSON.stringify({ target_id: windowId }),
         });
 
         if (result.ok) {

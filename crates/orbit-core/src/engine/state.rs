@@ -3,6 +3,8 @@
 //! idle     = no Stop button, no Accept button
 //! working  = Stop button visible
 //! needs_action = Accept button visible
+//!
+//! Searches ALL runtime contexts (iframes) for buttons.
 
 use std::sync::Arc;
 
@@ -102,12 +104,89 @@ const EXTRACT_STATE_JS: &str = r#"
 })()
 "#;
 
-/// Extract the current agent state from Antigravity DOM
-pub async fn extract_state(cdp: &Arc<CdpConnection>) -> Result<AgentState> {
-    let result = cdp.evaluate(EXTRACT_STATE_JS).await?;
-    let json_str = result.as_str().unwrap_or("{}");
-    let state: AgentState = serde_json::from_str(json_str).unwrap_or_default();
+#[derive(Deserialize)]
+struct RawState {
+    phase: String,
+    model: String,
+    status_text: String,
+}
 
-    debug!("📊 State: phase={:?}, model={}", state.phase, state.model);
-    Ok(state)
+/// Extract the current agent state from Antigravity DOM.
+/// Searches all runtime contexts (main + iframes).
+pub async fn extract_state(cdp: &Arc<CdpConnection>) -> Result<AgentState> {
+    let contexts = cdp.get_runtime_context_ids().await;
+    let mut best = AgentState::default();
+
+    // Search all contexts — pick the most "active" state found
+    for ctx in &contexts {
+        let result = match cdp.evaluate_in_context(ctx.id, EXTRACT_STATE_JS).await {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+
+        let json_str = match result.as_str() {
+            Some(s) => s,
+            None => continue,
+        };
+
+        let raw: RawState = match serde_json::from_str(json_str) {
+            Ok(r) => r,
+            Err(_) => continue,
+        };
+
+        let phase = match raw.phase.as_str() {
+            "working" => AgentPhase::Working,
+            "needs_action" => AgentPhase::NeedsAction,
+            _ => AgentPhase::Idle,
+        };
+
+        // needs_action > working > idle (pick highest priority)
+        let dominated = match (best.phase, phase) {
+            (_, AgentPhase::NeedsAction) => true,
+            (AgentPhase::NeedsAction, _) => false,
+            (_, AgentPhase::Working) => true,
+            _ => false,
+        };
+
+        if dominated {
+            best.phase = phase;
+            best.status_text = raw.status_text;
+        }
+
+        if !raw.model.is_empty() && best.model.is_empty() {
+            best.model = raw.model;
+        }
+    }
+
+    // Also try default context
+    if let Ok(result) = cdp.evaluate(EXTRACT_STATE_JS).await {
+        if let Some(json_str) = result.as_str() {
+            if let Ok(raw) = serde_json::from_str::<RawState>(json_str) {
+                let phase = match raw.phase.as_str() {
+                    "working" => AgentPhase::Working,
+                    "needs_action" => AgentPhase::NeedsAction,
+                    _ => AgentPhase::Idle,
+                };
+
+                let dominated = match (best.phase, phase) {
+                    (_, AgentPhase::NeedsAction) => true,
+                    (AgentPhase::NeedsAction, _) => false,
+                    (_, AgentPhase::Working) => true,
+                    _ => false,
+                };
+
+                if dominated {
+                    best.phase = phase;
+                    best.status_text = raw.status_text;
+                }
+
+                if !raw.model.is_empty() && best.model.is_empty() {
+                    best.model = raw.model;
+                }
+            }
+        }
+    }
+
+    debug!("📊 State: phase={:?}, model={}", best.phase, best.model);
+    Ok(best)
 }

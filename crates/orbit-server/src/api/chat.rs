@@ -71,7 +71,8 @@ pub async fn send_chat(
 
     match engine::actions::send_message(cdp, &req.text).await {
         Ok(()) => {
-            info!("✉️ Message sent: {}...", &req.text[..req.text.len().min(40)]);
+            let preview: String = req.text.chars().take(40).collect();
+            info!("✉️ Message sent: {}...", preview);
             Ok(Json(serde_json::json!({ "ok": true })))
         }
         Err(e) => {
