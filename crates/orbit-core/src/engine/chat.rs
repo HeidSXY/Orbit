@@ -1,11 +1,7 @@
-//! Chat extraction — v4: multi-context + smart fallback + source field.
+//! Chat extraction — v5: smart fallback with turn separation.
 //!
-//! 1. Search all runtime contexts for .notify-user-container (AntiBridge pattern)
-//! 2. If found → use its outerHTML directly (best quality)
-//! 3. If not found → fall back to Tailwind container, intelligently parse:
-//!    - Filter out user messages, "Good"/"Bad" feedback, CSS garbage
-//!    - Strip "Thought for Xs" into a collapsed badge
-//!    - Extract clean AI response body
+//! 1. Search all runtime contexts for .notify-user-container (best quality)
+//! 2. Fallback: Tailwind container → only take LAST turn, split user/thinking/response
 
 use std::sync::Arc;
 
@@ -20,7 +16,6 @@ pub struct CompletedResponse {
     pub html: String,
     pub text_preview: String,
     pub text_length: usize,
-    /// "notify" or "tailwind"
     pub source: String,
 }
 
@@ -31,14 +26,13 @@ pub struct ChatStatus {
     pub notify_count: usize,
 }
 
-/// JS: try .notify-user-container first, then Tailwind container with smart parsing
+/// JS extraction: notify-first, then smart tailwind fallback
 const EXTRACT_JS: &str = r#"
 (function() {
     // ═══ PRIMARY: .notify-user-container ═══
     var containers = document.querySelectorAll('.notify-user-container');
     if (containers.length > 0) {
         var last = containers[containers.length - 1];
-        // Clean: remove SVGs, buttons (Good/Bad)
         var clone = last.cloneNode(true);
         clone.querySelectorAll('svg').forEach(function(s) { s.remove(); });
         clone.querySelectorAll('button').forEach(function(b) { b.remove(); });
@@ -53,7 +47,7 @@ const EXTRACT_JS: &str = r#"
         });
     }
 
-    // ═══ FALLBACK: Tailwind container ═══
+    // ═══ FALLBACK: Tailwind container — LAST TURN ONLY ═══
     var allDivs = document.querySelectorAll('div');
     var container = null;
     for (var i = 0; i < allDivs.length; i++) {
@@ -71,74 +65,144 @@ const EXTRACT_JS: &str = r#"
         return JSON.stringify({ has_completed: false, notify_count: 0 });
     }
 
-    // Walk children: find LAST substantial response (skip empty, CSS, user msg)
+    // Find the LAST meaningful child (= most recent turn)
     var children = container.children;
-    var responseParts = [];
-    var responseText = '';
-
-    for (var ci = 0; ci < children.length; ci++) {
-        var child = children[ci];
-        var text = (child.innerText || '').trim();
+    var lastChild = null;
+    for (var ci = children.length - 1; ci >= 0; ci--) {
+        var text = (children[ci].innerText || '').trim();
         if (text.length < 3) continue;
-
         // Skip CSS garbage
-        if (/^\s*\/\*/.test(text) || /^\s*@media/.test(text)) continue;
-        if (text.indexOf('--color-') >= 0 && text.indexOf('{') >= 0) continue;
-
+        if (/^\s*\/\*/.test(text) || text.indexOf('--color-') >= 0) continue;
         // Skip pure feedback
-        if (/^(Good|Bad|👍|👎)\s*$/i.test(text)) continue;
-        if (text === 'Good\nBad' || text === 'Good Bad') continue;
+        if (/^(Good|Bad)\s*$/i.test(text) || text === 'Good\nBad') continue;
+        lastChild = children[ci];
+        break;
+    }
 
-        // Clone and clean child
-        var clone = child.cloneNode(true);
-        clone.querySelectorAll('svg').forEach(function(s) { s.remove(); });
-        clone.querySelectorAll('button').forEach(function(b) { b.remove(); });
+    if (!lastChild) {
+        return JSON.stringify({ has_completed: false, notify_count: 0 });
+    }
 
-        var cleanText = (clone.innerText || '').trim();
-        // Remove trailing Good/Bad from text
-        cleanText = cleanText.replace(/\n\s*(Good|Bad)\s*$/gm, '').trim();
-        cleanText = cleanText.replace(/\s+(Good|Bad)\s*$/gm, '').trim();
+    // Now parse the last child's text into sections
+    var fullText = (lastChild.innerText || '').trim();
 
-        if (cleanText.length < 3) continue;
+    // Remove trailing Good/Bad
+    fullText = fullText.replace(/\n\s*(Good|Bad)\s*$/gm, '');
+    fullText = fullText.replace(/\s+(Good|Bad)\s*$/gm, '');
+    fullText = fullText.trim();
 
-        // Check for "Thought for Xs" thinking pattern
-        var thinkMatch = cleanText.match(/^(Thought for \d+\s*s)\s*\n*([\s\S]*)/);
-        if (thinkMatch) {
-            var label = thinkMatch[1];
-            var body = thinkMatch[2].trim();
-            if (body.length > 0) {
-                // Just emit the body without thought text
-                responseParts.push('<details class="thinking"><summary>💭 ' +
-                    label + '</summary></details>');
-                // Wrap body in simple paragraphs (no raw child.innerHTML to avoid duplication)
-                var paras = body.split(/\n\n+/);
-                for (var pi = 0; pi < paras.length; pi++) {
-                    var p = paras[pi].trim();
-                    if (p.length > 0) {
-                        responseParts.push('<p>' + p.replace(/</g, '&lt;').replace(/>/g, '&gt;')
-                            .replace(/\n/g, '<br>') + '</p>');
-                    }
-                }
-                responseText += body;
+    // Split into lines/blocks for classification
+    var lines = fullText.split('\n');
+    var sections = [];
+    var currentSection = { type: 'unknown', lines: [] };
+
+    for (var li = 0; li < lines.length; li++) {
+        var line = lines[li];
+        var trimmed = line.trim();
+
+        // Detect "Thought for Xs" header
+        if (/^Thought for \d+/.test(trimmed)) {
+            // Save previous section
+            if (currentSection.lines.length > 0) {
+                sections.push(currentSection);
             }
+            // This is a thinking header — start thinking section
+            currentSection = { type: 'thinking_header', lines: [trimmed] };
+            sections.push(currentSection);
+            currentSection = { type: 'thinking', lines: [] };
             continue;
         }
 
-        // Regular content — use cleaned HTML
-        responseParts.push(clone.innerHTML);
-        responseText += cleanText + '\n';
+        // Detect thinking patterns (AI's internal reasoning)
+        if (currentSection.type === 'thinking' || currentSection.type === 'unknown') {
+            var isThinking =
+                /^(The user is|I should|Let me think|From a PM|I'm seeing|Beyond those|Now I should|Looking at)/i.test(trimmed) ||
+                /^(What users|What's low|What differentiates|What creates)/i.test(trimmed);
+
+            if (isThinking && currentSection.type === 'unknown') {
+                // Switch to thinking
+                if (currentSection.lines.length > 0) {
+                    sections.push(currentSection);
+                }
+                currentSection = { type: 'thinking', lines: [line] };
+                continue;
+            }
+        }
+
+        // Detect response start patterns (after thinking)
+        if (currentSection.type === 'thinking') {
+            var isResponse =
+                /^从产品角度/.test(trimmed) ||
+                /^(性价比|方向|用户价值|开发成本)/.test(trimmed) ||
+                /^(①|②|③|④|⑤|🎯|📋|▸)/.test(trimmed) ||
+                /^[|│┌┬]/.test(trimmed) ||  // table
+                /^\d+\.\s/.test(trimmed) ||  // numbered list
+                trimmed.length > 200;        // long text = likely response
+
+            if (isResponse) {
+                // Save thinking, start response
+                if (currentSection.lines.length > 0) {
+                    sections.push(currentSection);
+                }
+                currentSection = { type: 'response', lines: [line] };
+                continue;
+            }
+        }
+
+        currentSection.lines.push(line);
+    }
+    if (currentSection.lines.length > 0) {
+        sections.push(currentSection);
+    }
+
+    // Build output HTML from sections
+    var htmlParts = [];
+    var responseText = '';
+
+    for (var si = 0; si < sections.length; si++) {
+        var sec = sections[si];
+        var secText = sec.lines.join('\n').trim();
+        if (secText.length < 2) continue;
+
+        if (sec.type === 'thinking_header') {
+            htmlParts.push('<details class="thinking"><summary>💭 ' +
+                secText.replace(/</g, '&lt;') + '</summary>');
+            // If next section is thinking content, include it
+            if (si + 1 < sections.length && sections[si + 1].type === 'thinking') {
+                var thinkText = sections[si + 1].lines.join('\n').trim();
+                htmlParts.push('<p class="think-body">' +
+                    thinkText.replace(/</g, '&lt;').replace(/\n/g, '<br>') + '</p>');
+                si++; // skip next section
+            }
+            htmlParts.push('</details>');
+        } else if (sec.type === 'thinking') {
+            // Standalone thinking without header — collapse it
+            htmlParts.push('<details class="thinking"><summary>💭 AI Reasoning</summary>');
+            htmlParts.push('<p class="think-body">' +
+                secText.replace(/</g, '&lt;').replace(/\n/g, '<br>') + '</p>');
+            htmlParts.push('</details>');
+        } else if (sec.type === 'response' || sec.type === 'unknown') {
+            // This is the actual response — format nicely
+            var formatted = secText
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/\n\n+/g, '</p><p>')
+                .replace(/\n/g, '<br>');
+            htmlParts.push('<div class="ai-response"><p>' + formatted + '</p></div>');
+            responseText += secText;
+        }
     }
 
     responseText = responseText.trim();
-    if (responseText.length < 3) {
+    if (responseText.length < 2 && htmlParts.length === 0) {
         return JSON.stringify({ has_completed: false, notify_count: 0 });
     }
 
     return JSON.stringify({
         has_completed: true,
         source: 'tailwind',
-        notify_count: responseParts.length,
-        html: responseParts.join(''),
+        notify_count: 1,
+        html: htmlParts.join(''),
         text_preview: responseText.substring(0, 500),
         text_length: responseText.length,
     });
@@ -160,11 +224,10 @@ fn parse_result(val: &serde_json::Value) -> Option<RawResult> {
 }
 
 /// Extract the latest completed AI response from Antigravity.
-/// Searches ALL runtime contexts for .notify-user-container, then falls back.
 pub async fn extract_latest(cdp: &Arc<CdpConnection>) -> Result<ChatStatus> {
     let contexts = cdp.get_runtime_context_ids().await;
 
-    // Try each runtime context — one might have .notify-user-container
+    // Try each runtime context for .notify-user-container
     for ctx in &contexts {
         if let Ok(result) = cdp.evaluate_in_context(ctx.id, EXTRACT_JS).await {
             if let Some(raw) = parse_result(&result) {
