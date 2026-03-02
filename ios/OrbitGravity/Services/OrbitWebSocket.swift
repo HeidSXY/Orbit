@@ -1,7 +1,7 @@
 import Foundation
 
 /// WebSocket client for real-time Orbit updates
-@Observable
+@Observable @MainActor
 final class OrbitWebSocket {
     var isConnected = false
 
@@ -35,7 +35,6 @@ final class OrbitWebSocket {
     private func doConnect() {
         guard let server, let url = URL(string: server.wsURL) else { return }
 
-        // Clean up previous task
         webSocketTask?.cancel(with: .normalClosure, reason: nil)
 
         let session = URLSession(configuration: .default)
@@ -43,22 +42,19 @@ final class OrbitWebSocket {
         webSocketTask = task
         task.resume()
 
-        // P0-3 fix: don't set isConnected = true here.
-        // Wait for the first successful receive to confirm connection.
         listen(isFirstMessage: true)
     }
 
-    private func listen(isFirstMessage: Bool = false) {
-        webSocketTask?.receive { [weak self] result in
-            guard let self else { return }
-            switch result {
-            case .success(let message):
-                // P0-3 fix: mark as connected on first successful receive
+    nonisolated private func listen(isFirstMessage: Bool = false) {
+        // Capture the task reference on the calling context
+        Task { @MainActor [weak self] in
+            guard let self, let task = self.webSocketTask else { return }
+
+            do {
+                let message = try await task.receive()
                 if isFirstMessage {
-                    Task { @MainActor in
-                        self.isConnected = true
-                        self.onConnectionChange?(true)
-                    }
+                    self.isConnected = true
+                    self.onConnectionChange?(true)
                 }
                 switch message {
                 case .string(let text):
@@ -66,13 +62,11 @@ final class OrbitWebSocket {
                 default:
                     break
                 }
-                self.listen() // Continue listening
-            case .failure:
-                Task { @MainActor in
-                    self.isConnected = false
-                    self.onConnectionChange?(false)
-                    self.scheduleReconnect()
-                }
+                self.listen()
+            } catch {
+                self.isConnected = false
+                self.onConnectionChange?(false)
+                self.scheduleReconnect()
             }
         }
     }
@@ -83,36 +77,34 @@ final class OrbitWebSocket {
               let type = json["type"] as? String,
               let msgData = json["data"] as? [String: Any] else { return }
 
-        Task { @MainActor in
-            switch type {
-            case "state_update":
-                let phaseStr = msgData["phase"] as? String ?? "idle"
-                let phase = AgentPhase(rawValue: phaseStr) ?? .idle
-                let model = msgData["model"] as? String
-                let statusText = msgData["status_text"] as? String
-                onStateUpdate?(phase, model, statusText)
+        switch type {
+        case "state_update":
+            let phaseStr = msgData["phase"] as? String ?? "idle"
+            let phase = AgentPhase(rawValue: phaseStr) ?? .idle
+            let model = msgData["model"] as? String
+            let statusText = msgData["status_text"] as? String
+            onStateUpdate?(phase, model, statusText)
 
-            case "history":
-                if let turns = msgData["turns"] as? [[String: Any]] {
-                    onHistory?(turns)
-                }
-
-            case "completed_response":
-                onCompletedResponse?(msgData)
-
-            default:
-                break
+        case "history":
+            if let turns = msgData["turns"] as? [[String: Any]] {
+                onHistory?(turns)
             }
+
+        case "completed_response":
+            onCompletedResponse?(msgData)
+
+        default:
+            break
         }
     }
 
     private func scheduleReconnect() {
         guard shouldReconnect else { return }
         reconnectTask?.cancel()
-        reconnectTask = Task {
+        reconnectTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(3))
-            guard !Task.isCancelled, shouldReconnect else { return }
-            await MainActor.run { doConnect() }
+            guard !Task.isCancelled else { return }
+            await self?.doConnect()
         }
     }
 }

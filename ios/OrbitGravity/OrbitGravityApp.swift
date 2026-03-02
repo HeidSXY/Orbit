@@ -65,7 +65,7 @@ enum ChatItem: Identifiable {
 }
 
 // MARK: - App ViewModel (central state)
-@Observable
+@Observable @MainActor
 final class AppViewModel {
     var screen: AppScreen = .connect
     var server: OrbitServer?
@@ -256,7 +256,7 @@ final class AppViewModel {
                         showReconnectBanner = false
                         if let server { ws.connect(to: server) }
                         phase = .idle
-                        haptic(.success)
+                        hapticNotify(.success)
                         showToast("Connected!", .success)
                     } else {
                         showToast("Connection failed", .error)
@@ -419,6 +419,10 @@ final class AppViewModel {
     // Haptic feedback (missing feature)
     func haptic(_ style: UIImpactFeedbackGenerator.FeedbackStyle) {
         UIImpactFeedbackGenerator(style: style).impactOccurred()
+    }
+
+    func hapticNotify(_ type: UINotificationFeedbackGenerator.FeedbackType) {
+        UINotificationFeedbackGenerator().notificationOccurred(type)
     }
 }
 
