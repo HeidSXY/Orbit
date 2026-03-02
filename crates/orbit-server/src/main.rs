@@ -46,8 +46,18 @@ async fn main() {
 
     let cli = Cli::parse();
 
-    // Generate auth token
-    let token = generate_token();
+    // Persistent auth token — stored in data/token
+    let data_dir = std::env::current_dir().unwrap_or_default().join("data");
+    let _ = std::fs::create_dir_all(&data_dir);
+    let token_path = data_dir.join("token");
+    let token = match std::fs::read_to_string(&token_path) {
+        Ok(t) if t.trim().len() >= 16 => t.trim().to_string(),
+        _ => {
+            let t = generate_token();
+            let _ = std::fs::write(&token_path, &t);
+            t
+        }
+    };
 
     info!("🪐 Orbit v{}", env!("CARGO_PKG_VERSION"));
     info!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
