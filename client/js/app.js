@@ -256,10 +256,10 @@
                 if (data.ok) {
                     openArtifactModal(data.title, data.html);
                 } else {
-                    showToast('⚠️ ' + (data.error || 'Failed to load'), 'error');
+                    toast('⚠️ ' + (data.error || 'Failed to load'), 'error');
                 }
             } catch (err) {
-                showToast('⚠️ Network error', 'error');
+                toast('⚠️ Network error', 'error');
             }
             btn.textContent = 'Open';
         }
@@ -277,14 +277,14 @@
                     btn.textContent = '✓ Done';
                     btn.style.opacity = '0.5';
                     btn.style.pointerEvents = 'none';
-                    showToast('✅ Proceed clicked', 'success');
+                    toast('✅ Proceed clicked', 'success');
                 } else {
                     btn.textContent = 'Proceed';
-                    showToast('⚠️ ' + (data.error || 'Failed'), 'error');
+                    toast('⚠️ ' + (data.error || 'Failed'), 'error');
                 }
             } catch (err) {
                 btn.textContent = 'Proceed';
-                showToast('⚠️ Network error', 'error');
+                toast('⚠️ Network error', 'error');
             }
         }
     });
