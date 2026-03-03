@@ -124,7 +124,7 @@ pub async fn eval_js(
     }
 }
 
-/// GET /api/artifact?title=... — Read artifact file from brain dir
+/// GET /api/artifact?title=... — Read artifact file from brain dir or workspace
 pub async fn get_artifact(
     axum::extract::State(state): axum::extract::State<std::sync::Arc<crate::state::AppState>>,
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
@@ -134,12 +134,17 @@ pub async fn get_artifact(
         return Json(serde_json::json!({ "ok": false, "error": "missing title param" }));
     }
 
-    // Try to extract conversation ID from CDP page URL
+    // Try to extract conversation ID and workspace from CDP page URL
     let conversation_id = extract_conversation_id(&state).await;
+    let workspace_path = extract_workspace_path(&state).await;
 
-    match orbit_core::engine::artifact::find_artifact(&title, conversation_id.as_deref()) {
+    match orbit_core::engine::artifact::find_artifact(
+        &title,
+        conversation_id.as_deref(),
+        workspace_path.as_deref(),
+    ) {
         Some(content) => {
-            // Convert markdown to simple HTML (basic)
+            // Convert markdown to simple HTML
             let html = markdown_to_html(&content);
             Json(serde_json::json!({
                 "ok": true,
@@ -182,6 +187,84 @@ async fn extract_conversation_id(
         let conv_id = m.as_str().to_string();
         tracing::info!("🔍 Extracted conversation ID from URL: {}", conv_id);
         return Some(conv_id);
+    }
+
+    None
+}
+
+/// Extract workspace path from the connected Antigravity page.
+/// Tries multiple strategies:
+/// 1. Page title often contains the directory name
+/// 2. CDP Runtime.evaluate to get workspace info from the page
+async fn extract_workspace_path(
+    state: &std::sync::Arc<crate::state::AppState>,
+) -> Option<String> {
+    let cdp = state.cdp_connection.read().await;
+    let cdp = cdp.as_ref()?;
+
+    // Try to get workspace path from Antigravity's internal data
+    // The page title / breadcrumbs usually show the workspace
+    let contexts = cdp.get_runtime_context_ids().await;
+
+    // Try each context to find workspace info
+    let ws_js = r#"
+    (function() {
+        // Strategy 1: Look for workspace URI in page state
+        // Antigravity stores workspace info in various places
+        try {
+            // Check meta tags
+            var metas = document.querySelectorAll('meta[name*="workspace"], meta[name*="path"]');
+            for (var m of metas) {
+                var c = m.getAttribute('content');
+                if (c && c.startsWith('/')) return c;
+            }
+        } catch(e) {}
+
+        // Strategy 2: Extract from page title (format: "filename — ProjectName")
+        try {
+            var title = document.title || '';
+            var parts = title.split(/\s[—–-]\s/);
+            if (parts.length > 1) {
+                return parts[parts.length - 1].trim();
+            }
+        } catch(e) {}
+
+        return '';
+    })()
+    "#;
+
+    // Try default context first
+    if let Ok(result) = cdp.evaluate(ws_js).await {
+        let path = result.as_str().unwrap_or("").trim().to_string();
+        if !path.is_empty() && std::path::Path::new(&path).is_dir() {
+            tracing::info!("🔍 Workspace path from default ctx: {}", path);
+            return Some(path);
+        }
+    }
+
+    // Try other contexts
+    for ctx in &contexts {
+        if let Ok(result) = cdp.evaluate_in_context(ctx.id, ws_js).await {
+            let path = result.as_str().unwrap_or("").trim().to_string();
+            if !path.is_empty() && std::path::Path::new(&path).is_dir() {
+                tracing::info!("🔍 Workspace path from ctx={}: {}", ctx.id, path);
+                return Some(path);
+            }
+        }
+    }
+
+    // Fallback: try well-known Antigravity workspace location
+    // Antigravity typically opens from user's active workspace
+    let home = std::env::var("HOME").ok()?;
+    let cwd_candidates = [
+        format!("{}/Documents", home),
+    ];
+
+    for candidate in &cwd_candidates {
+        if std::path::Path::new(candidate).is_dir() {
+            tracing::info!("🔍 Workspace fallback: {}", candidate);
+            return Some(candidate.clone());
+        }
     }
 
     None
