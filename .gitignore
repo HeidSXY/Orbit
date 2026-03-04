@@ -4,3 +4,15 @@
 .DS_Store
 node_modules/
 data/
+
+# iOS app (not part of open-source release)
+ios/
+
+# Debug probe scripts
+probe_dom.js
+probe_targets.js
+
+# IDE files
+.idea/
+.vscode/
+*.xcuserdata/

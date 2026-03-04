@@ -190,3 +190,37 @@ pub async fn extract_state(cdp: &Arc<CdpConnection>) -> Result<AgentState> {
     debug!("📊 State: phase={:?}, model={}", best.phase, best.model);
     Ok(best)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_agent_phase_default() {
+        assert_eq!(AgentPhase::default(), AgentPhase::Idle);
+    }
+
+    #[test]
+    fn test_agent_state_default() {
+        let state = AgentState::default();
+        assert_eq!(state.phase, AgentPhase::Idle);
+        assert!(state.model.is_empty());
+        assert!(state.status_text.is_empty());
+    }
+
+    #[test]
+    fn test_agent_phase_serialization() {
+        let phase = AgentPhase::NeedsAction;
+        let json = serde_json::to_string(&phase).unwrap();
+        assert_eq!(json, "\"needs_action\"");
+
+        let parsed: AgentPhase = serde_json::from_str("\"working\"").unwrap();
+        assert_eq!(parsed, AgentPhase::Working);
+    }
+
+    #[test]
+    fn test_agent_phase_equality() {
+        assert_ne!(AgentPhase::Idle, AgentPhase::Working);
+        assert_eq!(AgentPhase::NeedsAction, AgentPhase::NeedsAction);
+    }
+}

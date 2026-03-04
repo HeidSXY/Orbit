@@ -185,3 +185,92 @@ impl Store {
         Ok(count as usize)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_store() -> Store {
+        Store::open(":memory:").expect("Failed to open in-memory store")
+    }
+
+    #[test]
+    fn test_open_creates_tables() {
+        let store = test_store();
+        // Should not panic — tables exist
+        let sessions = store.get_sessions().unwrap();
+        assert!(sessions.is_empty());
+    }
+
+    #[test]
+    fn test_ensure_session_and_get() {
+        let store = test_store();
+        store
+            .ensure_session("sess1", "my-project", "My Title", "http://localhost")
+            .unwrap();
+
+        let sessions = store.get_sessions().unwrap();
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].id, "sess1");
+        assert_eq!(sessions[0].project, "my-project");
+        assert_eq!(sessions[0].title, "My Title");
+    }
+
+    #[test]
+    fn test_ensure_session_upsert() {
+        let store = test_store();
+        store
+            .ensure_session("sess1", "proj", "Title", "http://a")
+            .unwrap();
+        store
+            .ensure_session("sess1", "proj", "Title", "http://b")
+            .unwrap();
+
+        let sessions = store.get_sessions().unwrap();
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].page_url, "http://b");
+    }
+
+    #[test]
+    fn test_insert_and_get_turns() {
+        let store = test_store();
+        store
+            .ensure_session("s1", "proj", "Title", "")
+            .unwrap();
+
+        let id1 = store
+            .insert_turn("s1", "<p>Hello</p>", "Hello", "notify")
+            .unwrap();
+        let id2 = store
+            .insert_turn("s1", "<p>World</p>", "World", "tailwind")
+            .unwrap();
+
+        assert!(id2 > id1);
+
+        let turns = store.get_turns("s1").unwrap();
+        assert_eq!(turns.len(), 2);
+        assert_eq!(turns[0].ai_html, "<p>Hello</p>");
+        assert_eq!(turns[0].source, "notify");
+        assert_eq!(turns[1].ai_text, "World");
+    }
+
+    #[test]
+    fn test_turn_count() {
+        let store = test_store();
+        store.ensure_session("s1", "p", "t", "").unwrap();
+
+        assert_eq!(store.turn_count("s1").unwrap(), 0);
+
+        store.insert_turn("s1", "a", "a", "notify").unwrap();
+        store.insert_turn("s1", "b", "b", "notify").unwrap();
+
+        assert_eq!(store.turn_count("s1").unwrap(), 2);
+    }
+
+    #[test]
+    fn test_empty_session_returns_no_turns() {
+        let store = test_store();
+        let turns = store.get_turns("nonexistent").unwrap();
+        assert!(turns.is_empty());
+    }
+}

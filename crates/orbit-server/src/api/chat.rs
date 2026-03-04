@@ -434,6 +434,83 @@ fn html_escape(s: &str) -> String {
         .replace('>', "&gt;")
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_html_escape() {
+        assert_eq!(html_escape("<script>"), "&lt;script&gt;");
+        assert_eq!(html_escape("a & b"), "a &amp; b");
+    }
+
+    #[test]
+    fn test_inline_format_bold() {
+        assert_eq!(inline_format("**hello**"), "<strong>hello</strong>");
+    }
+
+    #[test]
+    fn test_inline_format_code() {
+        assert_eq!(inline_format("`foo`"), "<code>foo</code>");
+    }
+
+    #[test]
+    fn test_inline_format_mixed() {
+        let result = inline_format("use **bold** and `code` here");
+        assert!(result.contains("<strong>bold</strong>"));
+        assert!(result.contains("<code>code</code>"));
+    }
+
+    #[test]
+    fn test_markdown_heading() {
+        let html = markdown_to_html("# Hello");
+        assert!(html.contains("<h1>Hello</h1>"));
+    }
+
+    #[test]
+    fn test_markdown_h2_h3() {
+        let md = "## Section\n### Sub";
+        let html = markdown_to_html(md);
+        assert!(html.contains("<h2>Section</h2>"));
+        assert!(html.contains("<h3>Sub</h3>"));
+    }
+
+    #[test]
+    fn test_markdown_code_block() {
+        let md = "```rust\nfn main() {}\n```";
+        let html = markdown_to_html(md);
+        assert!(html.contains("<pre><code class=\"lang-rust\">"));
+        assert!(html.contains("fn main() {}"));
+        assert!(html.contains("</code></pre>"));
+    }
+
+    #[test]
+    fn test_markdown_bullet_list() {
+        let html = markdown_to_html("- item one\n- item two");
+        assert_eq!(html.matches("<li>").count(), 2);
+    }
+
+    #[test]
+    fn test_markdown_horizontal_rule() {
+        assert!(markdown_to_html("---").contains("<hr>"));
+    }
+
+    #[test]
+    fn test_markdown_table() {
+        let md = "| A | B |\n|---|---|\n| 1 | 2 |";
+        let html = markdown_to_html(md);
+        assert!(html.contains("<table>"));
+        assert!(html.contains("<th>A</th>"));
+        assert!(html.contains("<td>1</td>"));
+    }
+
+    #[test]
+    fn test_markdown_blockquote() {
+        let html = markdown_to_html("> important note");
+        assert!(html.contains("<blockquote>important note</blockquote>"));
+    }
+}
+
 /// POST /api/click — Click a button in the connected page via CDP
 #[derive(Deserialize)]
 pub struct ClickRequest {

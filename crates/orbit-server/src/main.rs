@@ -31,6 +31,10 @@ pub struct Cli {
     /// Don't auto-open browser
     #[arg(long)]
     no_open: bool,
+
+    /// Enable the /api/eval endpoint for arbitrary JS execution
+    #[arg(long)]
+    unsafe_eval: bool,
 }
 
 #[tokio::main]
@@ -47,7 +51,10 @@ async fn main() {
     let cli = Cli::parse();
 
     // Persistent auth token — stored in data/token
-    let data_dir = std::env::current_dir().unwrap_or_default().join("data");
+    let data_dir = std::env::current_dir()
+        .inspect_err(|e| tracing::warn!("Cannot get current directory: {}", e))
+        .unwrap_or_default()
+        .join("data");
     let _ = std::fs::create_dir_all(&data_dir);
     let token_path = data_dir.join("token");
     let token = match std::fs::read_to_string(&token_path) {
@@ -63,11 +70,15 @@ async fn main() {
     info!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
     info!("📡 CDP target:  {}:{}", cli.cdp_host, cli.cdp_port);
     info!("🌐 Web UI:      http://localhost:{}", cli.port);
-    info!("🔑 Auth token:  {}", token);
+    info!("🔑 Auth token:  {}…", &token[..8]);
+    if cli.unsafe_eval {
+        info!("⚠️  Unsafe eval: ENABLED (--unsafe-eval)");
+    }
     info!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
 
     // Open SQLite store
     let db_path = std::env::current_dir()
+        .inspect_err(|e| tracing::warn!("Cannot get current directory: {}", e))
         .unwrap_or_default()
         .join("data")
         .join("orbit.db");
@@ -85,6 +96,7 @@ async fn main() {
         cli.cdp_port,
         token.clone(),
         store,
+        cli.unsafe_eval,
     ));
 
     // Spawn background poller (chat + state extraction)

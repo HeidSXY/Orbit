@@ -47,10 +47,21 @@ async fn auth_middleware(
     State(state): State<Arc<AppState>>,
     request: Request,
     next: Next,
-) -> Result<Response, StatusCode> {
+) -> Result<Response, (StatusCode, axum::Json<serde_json::Value>)> {
     // Allow health check without auth
     if request.uri().path() == "/api/health" {
         return Ok(next.run(request).await);
+    }
+
+    // Block /api/eval unless --unsafe-eval flag is set
+    if request.uri().path() == "/api/eval" && !state.eval_enabled {
+        return Err((
+            StatusCode::FORBIDDEN,
+            axum::Json(serde_json::json!({
+                "ok": false,
+                "error": "eval endpoint is disabled. Start server with --unsafe-eval to enable."
+            })),
+        ));
     }
 
     // Check Authorization header
@@ -79,7 +90,13 @@ async fn auth_middleware(
             });
 
     if !authorized {
-        return Err(StatusCode::UNAUTHORIZED);
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            axum::Json(serde_json::json!({
+                "ok": false,
+                "error": "unauthorized"
+            })),
+        ));
     }
 
     Ok(next.run(request).await)

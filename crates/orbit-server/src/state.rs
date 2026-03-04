@@ -10,6 +10,7 @@ pub struct AppState {
     pub cdp_host: String,
     pub cdp_port: u16,
     pub auth_token: String,
+    pub eval_enabled: bool,
     pub cdp_connection: RwLock<Option<Arc<CdpConnection>>>,
     pub connected_target_id: RwLock<Option<String>>,
     pub ws_clients: ws_hub::WsHub,
@@ -19,11 +20,12 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(cdp_host: String, cdp_port: u16, auth_token: String, store: Store) -> Self {
+    pub fn new(cdp_host: String, cdp_port: u16, auth_token: String, store: Store, eval_enabled: bool) -> Self {
         Self {
             cdp_host,
             cdp_port,
             auth_token,
+            eval_enabled,
             cdp_connection: RwLock::new(None),
             connected_target_id: RwLock::new(None),
             ws_clients: ws_hub::WsHub::new(),
