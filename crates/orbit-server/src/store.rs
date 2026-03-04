@@ -7,11 +7,12 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use rusqlite::{Connection, params};
+use rusqlite::{params, Connection};
 use tracing::info;
 
 /// A persisted conversation session.
 #[derive(Debug, Clone, serde::Serialize)]
+#[allow(dead_code)]
 pub struct Session {
     pub id: String,
     pub project: String,
@@ -153,6 +154,7 @@ impl Store {
     }
 
     /// Get all sessions, ordered by last update.
+    #[allow(dead_code)]
     pub fn get_sessions(&self) -> Result<Vec<Session>, rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
@@ -175,6 +177,7 @@ impl Store {
     }
 
     /// Get turn count for a session.
+    #[allow(dead_code)]
     pub fn turn_count(&self, session_id: &str) -> Result<usize, rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         let count: i64 = conn.query_row(
@@ -234,9 +237,7 @@ mod tests {
     #[test]
     fn test_insert_and_get_turns() {
         let store = test_store();
-        store
-            .ensure_session("s1", "proj", "Title", "")
-            .unwrap();
+        store.ensure_session("s1", "proj", "Title", "").unwrap();
 
         let id1 = store
             .insert_turn("s1", "<p>Hello</p>", "Hello", "notify")

@@ -86,17 +86,17 @@ pub async fn discover_targets(host: &str, port: u16) -> Result<Vec<TargetInfo>> 
     if workbench_count > 0 {
         info!("🪐 Found {} Antigravity window(s)", workbench_count);
     } else {
-        warn!("⚠️ No Antigravity workbench targets found among {} targets", targets.len());
+        warn!(
+            "⚠️ No Antigravity workbench targets found among {} targets",
+            targets.len()
+        );
     }
 
     Ok(targets)
 }
 
 /// Get CDP version info
-pub async fn get_version_info(
-    host: &str,
-    port: u16,
-) -> Result<serde_json::Value> {
+pub async fn get_version_info(host: &str, port: u16) -> Result<serde_json::Value> {
     let url = format!("http://{}:{}/json/version", host, port);
     let response = http_client().get(&url).send().await?;
     let info: serde_json::Value = response.json().await?;

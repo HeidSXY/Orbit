@@ -312,18 +312,32 @@ pub async fn extract_latest(cdp: &Arc<CdpConnection>, working: bool) -> Result<C
             if let Ok(result) = cdp.evaluate_in_context(ctx.id, EXTRACT_JS).await {
                 if let Some(raw) = parse_result(&result) {
                     if raw.has_completed && raw.source.as_deref() == Some("notify") {
-                        let preview: String = raw.text_preview.as_deref()
-                            .unwrap_or("").chars().take(60).collect();
-                        info!("📋 [ctx={}, NOTIFY] {} items, preview: {}",
-                            ctx.id, raw.notify_count, preview);
+                        let preview: String = raw
+                            .text_preview
+                            .as_deref()
+                            .unwrap_or("")
+                            .chars()
+                            .take(60)
+                            .collect();
+                        info!(
+                            "📋 [ctx={}, NOTIFY] {} items, preview: {}",
+                            ctx.id, raw.notify_count, preview
+                        );
                         return Ok(build_status(raw));
                     }
                     if raw.source.as_deref() == Some("notify_rejected") {
                         let reason = raw.text_preview.as_deref().unwrap_or("unknown");
-                        let text_start: String = raw.html.as_deref()
-                            .unwrap_or("").chars().take(100).collect();
-                        info!("⚠️  [ctx={}, NOTIFY_REJECTED] reason={}, text_start={}",
-                            ctx.id, reason, text_start);
+                        let text_start: String = raw
+                            .html
+                            .as_deref()
+                            .unwrap_or("")
+                            .chars()
+                            .take(100)
+                            .collect();
+                        info!(
+                            "⚠️  [ctx={}, NOTIFY_REJECTED] reason={}, text_start={}",
+                            ctx.id, reason, text_start
+                        );
                     }
                 }
             }
@@ -331,14 +345,23 @@ pub async fn extract_latest(cdp: &Arc<CdpConnection>, working: bool) -> Result<C
 
         // Brute-force: try context IDs 1-10
         for ctx_id in 1u64..=10 {
-            if known_ids.contains(&ctx_id) { continue; }
+            if known_ids.contains(&ctx_id) {
+                continue;
+            }
             if let Ok(result) = cdp.evaluate_in_context(ctx_id, EXTRACT_JS).await {
                 if let Some(raw) = parse_result(&result) {
                     if raw.has_completed && raw.source.as_deref() == Some("notify") {
-                        let preview: String = raw.text_preview.as_deref()
-                            .unwrap_or("").chars().take(60).collect();
-                        info!("📋 [ctx={}, NOTIFY/brute] {} items, preview: {}",
-                            ctx_id, raw.notify_count, preview);
+                        let preview: String = raw
+                            .text_preview
+                            .as_deref()
+                            .unwrap_or("")
+                            .chars()
+                            .take(60)
+                            .collect();
+                        info!(
+                            "📋 [ctx={}, NOTIFY/brute] {} items, preview: {}",
+                            ctx_id, raw.notify_count, preview
+                        );
                         return Ok(build_status(raw));
                     }
                 }
@@ -350,18 +373,32 @@ pub async fn extract_latest(cdp: &Arc<CdpConnection>, working: bool) -> Result<C
             if let Some(raw) = parse_result(&result) {
                 if raw.has_completed {
                     let source = raw.source.as_deref().unwrap_or("?");
-                    let preview: String = raw.text_preview.as_deref()
-                        .unwrap_or("").chars().take(60).collect();
-                    info!("📋 [default, {}] {} items, preview: {}",
-                        source, raw.notify_count, preview);
+                    let preview: String = raw
+                        .text_preview
+                        .as_deref()
+                        .unwrap_or("")
+                        .chars()
+                        .take(60)
+                        .collect();
+                    info!(
+                        "📋 [default, {}] {} items, preview: {}",
+                        source, raw.notify_count, preview
+                    );
                     return Ok(build_status(raw));
                 }
                 if raw.source.as_deref() == Some("notify_rejected") {
                     let reason = raw.text_preview.as_deref().unwrap_or("unknown");
-                    let text_start: String = raw.html.as_deref()
-                        .unwrap_or("").chars().take(100).collect();
-                    info!("⚠️  [default, NOTIFY_REJECTED] reason={}, text_start={}",
-                        reason, text_start);
+                    let text_start: String = raw
+                        .html
+                        .as_deref()
+                        .unwrap_or("")
+                        .chars()
+                        .take(100)
+                        .collect();
+                    info!(
+                        "⚠️  [default, NOTIFY_REJECTED] reason={}, text_start={}",
+                        reason, text_start
+                    );
                 }
             }
         }
@@ -375,8 +412,13 @@ pub async fn extract_latest(cdp: &Arc<CdpConnection>, working: bool) -> Result<C
         if let Ok(result) = cdp.evaluate_in_context(ctx.id, fallback_js).await {
             if let Some(raw) = parse_result(&result) {
                 if raw.has_completed {
-                    let preview: String = raw.text_preview.as_deref()
-                        .unwrap_or("").chars().take(60).collect();
+                    let preview: String = raw
+                        .text_preview
+                        .as_deref()
+                        .unwrap_or("")
+                        .chars()
+                        .take(60)
+                        .collect();
                     info!("📋 [ctx={}, fallback] preview: {}", ctx.id, preview);
                     return Ok(build_status(raw));
                 }
@@ -388,15 +430,23 @@ pub async fn extract_latest(cdp: &Arc<CdpConnection>, working: bool) -> Result<C
     if let Ok(result) = cdp.evaluate(fallback_js).await {
         if let Some(raw) = parse_result(&result) {
             if raw.has_completed {
-                let preview: String = raw.text_preview.as_deref()
-                    .unwrap_or("").chars().take(60).collect();
+                let preview: String = raw
+                    .text_preview
+                    .as_deref()
+                    .unwrap_or("")
+                    .chars()
+                    .take(60)
+                    .collect();
                 info!("📋 [default, fallback] preview: {}", preview);
                 return Ok(build_status(raw));
             }
         }
     }
 
-    debug!("📋 No chat content found across {} contexts", contexts.len());
+    debug!(
+        "📋 No chat content found across {} contexts",
+        contexts.len()
+    );
     Ok(ChatStatus {
         has_completed: false,
         latest_response: None,

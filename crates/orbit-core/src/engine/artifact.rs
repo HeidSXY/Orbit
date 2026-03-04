@@ -179,8 +179,7 @@ fn search_dir_exact_and_fuzzy(
 fn normalize_ascii(title: &str) -> String {
     title
         .to_lowercase()
-        .replace(' ', "_")
-        .replace('-', "_")
+        .replace([' ', '-'], "_")
         .chars()
         .filter(|c| c.is_alphanumeric() || *c == '_' || *c == '.')
         .collect()

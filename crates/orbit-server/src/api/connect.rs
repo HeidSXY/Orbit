@@ -65,18 +65,18 @@ pub async fn connect_to_window(
             StatusCode::SERVICE_UNAVAILABLE
         })?;
 
-    let target = targets.iter().find(|t| t.id == req.target_id).ok_or_else(|| {
-        error!("Target {} not found", req.target_id);
-        StatusCode::NOT_FOUND
-    })?;
-
-    let ws_url = target
-        .web_socket_debugger_url
-        .as_ref()
+    let target = targets
+        .iter()
+        .find(|t| t.id == req.target_id)
         .ok_or_else(|| {
-            error!("No WebSocket URL for target {}", req.target_id);
-            StatusCode::BAD_REQUEST
+            error!("Target {} not found", req.target_id);
+            StatusCode::NOT_FOUND
         })?;
+
+    let ws_url = target.web_socket_debugger_url.as_ref().ok_or_else(|| {
+        error!("No WebSocket URL for target {}", req.target_id);
+        StatusCode::BAD_REQUEST
+    })?;
 
     // Connect via CDP
     let connection = cdp::CdpConnection::connect(ws_url).await.map_err(|e| {
@@ -102,12 +102,10 @@ pub async fn connect_to_window(
         format!("{:016x}", hasher.finish())
     };
     let project = target.project_name().unwrap_or_default();
-    if let Err(e) = state.store.ensure_session(
-        &session_id,
-        &project,
-        &target.title,
-        &target.url,
-    ) {
+    if let Err(e) = state
+        .store
+        .ensure_session(&session_id, &project, &target.title, &target.url)
+    {
         error!("Store error: {}", e);
     }
     {
@@ -139,9 +137,7 @@ pub async fn connect_to_window(
 }
 
 /// POST /api/disconnect — Disconnect from current target
-pub async fn disconnect(
-    State(state): State<Arc<AppState>>,
-) -> Json<serde_json::Value> {
+pub async fn disconnect(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
     {
         let mut conn = state.cdp_connection.write().await;
         *conn = None;
@@ -161,9 +157,7 @@ pub async fn disconnect(
 }
 
 /// GET /api/state — Get current connection state
-pub async fn get_state(
-    State(state): State<Arc<AppState>>,
-) -> Json<serde_json::Value> {
+pub async fn get_state(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
     let connected = state.is_cdp_connected().await;
     let target_id = state.connected_target_id.read().await.clone();
 

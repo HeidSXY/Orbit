@@ -18,7 +18,9 @@ pub async fn accept(
         Ok(()) => Ok(Json(serde_json::json!({ "ok": true }))),
         Err(e) => {
             error!("Accept failed: {}", e);
-            Ok(Json(serde_json::json!({ "ok": false, "error": e.to_string() })))
+            Ok(Json(
+                serde_json::json!({ "ok": false, "error": e.to_string() }),
+            ))
         }
     }
 }
@@ -34,7 +36,9 @@ pub async fn reject(
         Ok(()) => Ok(Json(serde_json::json!({ "ok": true }))),
         Err(e) => {
             error!("Reject failed: {}", e);
-            Ok(Json(serde_json::json!({ "ok": false, "error": e.to_string() })))
+            Ok(Json(
+                serde_json::json!({ "ok": false, "error": e.to_string() }),
+            ))
         }
     }
 }
@@ -50,7 +54,9 @@ pub async fn stop(
         Ok(()) => Ok(Json(serde_json::json!({ "ok": true }))),
         Err(e) => {
             error!("Stop failed: {}", e);
-            Ok(Json(serde_json::json!({ "ok": false, "error": e.to_string() })))
+            Ok(Json(
+                serde_json::json!({ "ok": false, "error": e.to_string() }),
+            ))
         }
     }
 }
@@ -69,7 +75,9 @@ pub async fn get_antigravity_state(
         }))),
         Err(e) => {
             error!("State extraction failed: {}", e);
-            Ok(Json(serde_json::json!({ "ok": false, "error": e.to_string() })))
+            Ok(Json(
+                serde_json::json!({ "ok": false, "error": e.to_string() }),
+            ))
         }
     }
 }

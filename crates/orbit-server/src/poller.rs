@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use tracing::{debug, info};
 
-use orbit_core::engine::{chat, state};
 use orbit_core::engine::state::AgentPhase;
+use orbit_core::engine::{chat, state};
 
 use crate::state::AppState;
 
@@ -64,10 +64,7 @@ pub fn spawn_poller(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
 
             // Always broadcast state changes
             if phase_changed {
-                info!(
-                    "🔄 Phase: {:?} → {:?}",
-                    last_phase, agent_state.phase
-                );
+                info!("🔄 Phase: {:?} → {:?}", last_phase, agent_state.phase);
                 state.ws_clients.broadcast(
                     "state_update",
                     serde_json::json!({
@@ -115,7 +112,9 @@ pub fn spawn_poller(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
                         "📨 Sending completed response ({} chars, {} containers)",
                         response.text_length, chat_status.notify_count
                     );
-                    state.ws_clients.broadcast("completed_response", payload.clone());
+                    state
+                        .ws_clients
+                        .broadcast("completed_response", payload.clone());
 
                     // Store for new WS clients
                     *state.last_response.write().await = Some(payload);
@@ -147,4 +146,3 @@ pub fn spawn_poller(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
         }
     })
 }
-

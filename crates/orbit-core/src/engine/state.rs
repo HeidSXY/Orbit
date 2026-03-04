@@ -17,16 +17,12 @@ use crate::Result;
 /// Simplified agent phase
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum AgentPhase {
+    #[default]
     Idle,
     Working,
     NeedsAction,
-}
-
-impl Default for AgentPhase {
-    fn default() -> Self {
-        Self::Idle
-    }
 }
 
 /// Minimal Antigravity state

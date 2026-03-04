@@ -1,6 +1,6 @@
-pub mod connect;
-pub mod chat;
 pub mod actions;
+pub mod chat;
+pub mod connect;
 
 use std::sync::Arc;
 

@@ -20,7 +20,13 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(cdp_host: String, cdp_port: u16, auth_token: String, store: Store, eval_enabled: bool) -> Self {
+    pub fn new(
+        cdp_host: String,
+        cdp_port: u16,
+        auth_token: String,
+        store: Store,
+        eval_enabled: bool,
+    ) -> Self {
         Self {
             cdp_host,
             cdp_port,

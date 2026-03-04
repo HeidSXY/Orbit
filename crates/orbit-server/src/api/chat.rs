@@ -77,7 +77,9 @@ pub async fn send_chat(
         }
         Err(e) => {
             error!("Send message failed: {}", e);
-            Ok(Json(serde_json::json!({ "ok": false, "error": e.to_string() })))
+            Ok(Json(
+                serde_json::json!({ "ok": false, "error": e.to_string() }),
+            ))
         }
     }
 }
@@ -119,8 +121,12 @@ pub async fn eval_js(
 
     match tokio::time::timeout(std::time::Duration::from_secs(5), eval_future).await {
         Ok(Ok(value)) => Ok(Json(serde_json::json!({ "ok": true, "value": value }))),
-        Ok(Err(e)) => Ok(Json(serde_json::json!({ "ok": false, "error": e.to_string() }))),
-        Err(_) => Ok(Json(serde_json::json!({ "ok": false, "error": "timeout (5s)" }))),
+        Ok(Err(e)) => Ok(Json(
+            serde_json::json!({ "ok": false, "error": e.to_string() }),
+        )),
+        Err(_) => Ok(Json(
+            serde_json::json!({ "ok": false, "error": "timeout (5s)" }),
+        )),
     }
 }
 
@@ -163,9 +169,7 @@ pub async fn get_artifact(
 
 /// Extract conversation ID from the connected page URL.
 /// Antigravity URLs contain a UUID-like conversation ID in their path.
-async fn extract_conversation_id(
-    state: &std::sync::Arc<crate::state::AppState>,
-) -> Option<String> {
+async fn extract_conversation_id(state: &std::sync::Arc<crate::state::AppState>) -> Option<String> {
     let cdp = state.cdp_connection.read().await;
     let cdp = cdp.as_ref()?;
 
@@ -179,9 +183,9 @@ async fn extract_conversation_id(
 
     // Extract UUID-like conversation ID from URL
     // Pattern: anything/<uuid>/anything
-    let uuid_re = regex_lite::Regex::new(
-        r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-    ).ok()?;
+    let uuid_re =
+        regex_lite::Regex::new(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+            .ok()?;
 
     if let Some(m) = uuid_re.find(&url) {
         let conv_id = m.as_str().to_string();
@@ -196,9 +200,7 @@ async fn extract_conversation_id(
 /// Tries multiple strategies:
 /// 1. Page title often contains the directory name
 /// 2. CDP Runtime.evaluate to get workspace info from the page
-async fn extract_workspace_path(
-    state: &std::sync::Arc<crate::state::AppState>,
-) -> Option<String> {
+async fn extract_workspace_path(state: &std::sync::Arc<crate::state::AppState>) -> Option<String> {
     let cdp = state.cdp_connection.read().await;
     let cdp = cdp.as_ref()?;
 
@@ -256,9 +258,7 @@ async fn extract_workspace_path(
     // Fallback: try well-known Antigravity workspace location
     // Antigravity typically opens from user's active workspace
     let home = std::env::var("HOME").ok()?;
-    let cwd_candidates = [
-        format!("{}/Documents", home),
-    ];
+    let cwd_candidates = [format!("{}/Documents", home)];
 
     for candidate in &cwd_candidates {
         if std::path::Path::new(candidate).is_dir() {
@@ -288,7 +288,10 @@ fn markdown_to_html(md: &str) -> String {
                 in_code_block = false;
             } else {
                 let lang = trimmed.trim_start_matches('`').trim();
-                html.push_str(&format!("<pre><code class=\"lang-{}\">", if lang.is_empty() { "text" } else { lang }));
+                html.push_str(&format!(
+                    "<pre><code class=\"lang-{}\">",
+                    if lang.is_empty() { "text" } else { lang }
+                ));
                 in_code_block = true;
             }
             i += 1;
@@ -311,7 +314,9 @@ fn markdown_to_html(md: &str) -> String {
         // Table rows
         if trimmed.starts_with('|') && trimmed.ends_with('|') {
             // Check if this is a separator row (|---|---|)
-            let is_separator = trimmed.chars().all(|c| c == '|' || c == '-' || c == ':' || c == ' ');
+            let is_separator = trimmed
+                .chars()
+                .all(|c| c == '|' || c == '-' || c == ':' || c == ' ');
 
             if is_separator {
                 i += 1;
@@ -344,20 +349,23 @@ fn markdown_to_html(md: &str) -> String {
         }
 
         // Headings
-        if trimmed.starts_with("#### ") {
-            html.push_str(&format!("<h4>{}</h4>", inline_format(&trimmed[5..])));
-        } else if trimmed.starts_with("### ") {
-            html.push_str(&format!("<h3>{}</h3>", inline_format(&trimmed[4..])));
-        } else if trimmed.starts_with("## ") {
-            html.push_str(&format!("<h2>{}</h2>", inline_format(&trimmed[3..])));
-        } else if trimmed.starts_with("# ") {
-            html.push_str(&format!("<h1>{}</h1>", inline_format(&trimmed[2..])));
+        if let Some(rest) = trimmed.strip_prefix("#### ") {
+            html.push_str(&format!("<h4>{}</h4>", inline_format(rest)));
+        } else if let Some(rest) = trimmed.strip_prefix("### ") {
+            html.push_str(&format!("<h3>{}</h3>", inline_format(rest)));
+        } else if let Some(rest) = trimmed.strip_prefix("## ") {
+            html.push_str(&format!("<h2>{}</h2>", inline_format(rest)));
+        } else if let Some(rest) = trimmed.strip_prefix("# ") {
+            html.push_str(&format!("<h1>{}</h1>", inline_format(rest)));
         }
         // Numbered list
-        else if trimmed.len() > 2 && trimmed.chars().next().map_or(false, |c| c.is_ascii_digit()) {
+        else if trimmed.len() > 2 && trimmed.chars().next().is_some_and(|c| c.is_ascii_digit()) {
             if let Some(dot_pos) = trimmed.find(". ") {
                 if dot_pos <= 3 {
-                    html.push_str(&format!("<li>{}</li>", inline_format(&trimmed[dot_pos + 2..])));
+                    html.push_str(&format!(
+                        "<li>{}</li>",
+                        inline_format(&trimmed[dot_pos + 2..])
+                    ));
                     i += 1;
                     continue;
                 }
@@ -365,12 +373,15 @@ fn markdown_to_html(md: &str) -> String {
             html.push_str(&format!("<p>{}</p>", inline_format(trimmed)));
         }
         // Bullet list
-        else if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
-            html.push_str(&format!("<li>{}</li>", inline_format(&trimmed[2..])));
+        else if let Some(rest) = trimmed
+            .strip_prefix("- ")
+            .or_else(|| trimmed.strip_prefix("* "))
+        {
+            html.push_str(&format!("<li>{}</li>", inline_format(rest)));
         }
         // Blockquote
-        else if trimmed.starts_with("> ") {
-            html.push_str(&format!("<blockquote>{}</blockquote>", inline_format(&trimmed[2..])));
+        else if let Some(rest) = trimmed.strip_prefix("> ") {
+            html.push_str(&format!("<blockquote>{}</blockquote>", inline_format(rest)));
         }
         // Horizontal rule
         else if trimmed == "---" || trimmed == "***" || trimmed == "___" {
@@ -545,5 +556,7 @@ pub async fn click_button(
         }
     }
 
-    Ok(Json(serde_json::json!({ "ok": false, "error": "button not found or click failed" })))
+    Ok(Json(
+        serde_json::json!({ "ok": false, "error": "button not found or click failed" }),
+    ))
 }

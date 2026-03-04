@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use axum::{
-    Router,
     extract::{Request, State},
     http::StatusCode,
     middleware::{self, Next},
     response::Response,
+    Router,
 };
 use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 
@@ -69,25 +69,16 @@ async fn auth_middleware(
         .headers()
         .get("authorization")
         .and_then(|v| v.to_str().ok())
-        .map(|v| {
-            v.strip_prefix("Bearer ")
-                .unwrap_or(v)
-                == state.auth_token
-        })
+        .map(|v| v.strip_prefix("Bearer ").unwrap_or(v) == state.auth_token)
         .unwrap_or(false);
 
     // Also check query param ?token= as fallback for simple GET requests
     let authorized = authorized
-        || request
-            .uri()
-            .query()
-            .unwrap_or("")
-            .split('&')
-            .any(|p| {
-                p.strip_prefix("token=")
-                    .map(|t| t == state.auth_token)
-                    .unwrap_or(false)
-            });
+        || request.uri().query().unwrap_or("").split('&').any(|p| {
+            p.strip_prefix("token=")
+                .map(|t| t == state.auth_token)
+                .unwrap_or(false)
+        });
 
     if !authorized {
         return Err((

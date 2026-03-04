@@ -14,7 +14,11 @@ mod ws;
 
 /// Orbit — Remote control companion for Antigravity IDE
 #[derive(Parser, Debug)]
-#[command(name = "orbit", version, about = "🪐 Orbit — Antigravity remote control")]
+#[command(
+    name = "orbit",
+    version,
+    about = "🪐 Orbit — Antigravity remote control"
+)]
 pub struct Cli {
     /// Port for the Orbit web server
     #[arg(short, long, default_value = "9100")]
@@ -111,7 +115,10 @@ async fn main() {
         Ok(l) => l,
         Err(e) => {
             error!("❌ Failed to bind to {}: {}", addr, e);
-            error!("   Is port {} already in use? Try: orbit --port <other>", cli.port);
+            error!(
+                "   Is port {} already in use? Try: orbit --port <other>",
+                cli.port
+            );
             std::process::exit(1);
         }
     };

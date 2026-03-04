@@ -99,8 +99,7 @@ impl CdpConnection {
         });
 
         // Shared runtime contexts — collected from Runtime.executionContextCreated events
-        let runtime_contexts: Arc<Mutex<Vec<RuntimeContext>>> =
-            Arc::new(Mutex::new(Vec::new()));
+        let runtime_contexts: Arc<Mutex<Vec<RuntimeContext>>> = Arc::new(Mutex::new(Vec::new()));
 
         // Reader task — receives responses and events from CDP
         let pending_clone = pending.clone();
@@ -218,18 +217,26 @@ impl CdpConnection {
         conn.send_command("Page.enable", Value::Null).await?;
         // Auto-attach to child targets (extension webviews, iframes) — this is how
         // Puppeteer discovers extension frames containing .notify-user-container
-        let _ = conn.send_command("Target.setAutoAttach", serde_json::json!({
-            "autoAttach": true,
-            "waitForDebuggerOnStart": false,
-            "flatten": true
-        })).await;
+        let _ = conn
+            .send_command(
+                "Target.setAutoAttach",
+                serde_json::json!({
+                    "autoAttach": true,
+                    "waitForDebuggerOnStart": false,
+                    "flatten": true
+                }),
+            )
+            .await;
 
         // Give time for Runtime.executionContextCreated events to arrive
         // (including from auto-attached child targets)
         tokio::time::sleep(Duration::from_millis(1500)).await;
 
         let ctx_count = conn.runtime_contexts.lock().await.len();
-        info!("✅ CDP connected successfully ({} runtime contexts)", ctx_count);
+        info!(
+            "✅ CDP connected successfully ({} runtime contexts)",
+            ctx_count
+        );
         Ok(conn)
     }
 
@@ -300,11 +307,7 @@ impl CdpConnection {
     }
 
     /// Evaluate JavaScript in a specific execution context (iframe)
-    pub async fn evaluate_in_context(
-        &self,
-        context_id: u64,
-        expression: &str,
-    ) -> Result<Value> {
+    pub async fn evaluate_in_context(&self, context_id: u64, expression: &str) -> Result<Value> {
         let result = self
             .send_command(
                 "Runtime.evaluate",
@@ -334,11 +337,7 @@ impl CdpConnection {
 
     /// Evaluate JavaScript inside a specific frame (iframe) by creating an isolated world.
     /// This bypasses cross-origin restrictions by executing directly in the frame's context.
-    pub async fn evaluate_in_frame(
-        &self,
-        frame_id: &str,
-        expression: &str,
-    ) -> Result<Value> {
+    pub async fn evaluate_in_frame(&self, frame_id: &str, expression: &str) -> Result<Value> {
         // Create an isolated world in the target frame
         let world = self
             .send_command(
@@ -407,11 +406,8 @@ impl CdpConnection {
 
     /// Send keyboard input
     pub async fn type_text(&self, text: &str) -> Result<()> {
-        self.send_command(
-            "Input.insertText",
-            serde_json::json!({ "text": text }),
-        )
-        .await?;
+        self.send_command("Input.insertText", serde_json::json!({ "text": text }))
+            .await?;
         Ok(())
     }
 
